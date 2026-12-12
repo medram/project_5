@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Billing;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\PayPalSubscriptionRequest;
 use App\Models\Plan;
 use App\Services\Billing\PaymentCheckout;
 use App\Services\Billing\PayPalReadiness;
@@ -33,23 +34,23 @@ class PayPalCheckoutController extends Controller
             throw ValidationException::withMessages(['billing' => 'PayPal checkout is not configured for this plan.']);
         }
 
-        return Inertia::location($checkout->startPayPal($workspace, $plan, $price, $interval));
+        return Inertia::location($checkout->startPayPal($request->user(), $plan, $price, $interval));
     }
 
-    public function refresh(Request $request, WorkspaceContext $context, PayPalSubscriptions $subscriptions): RedirectResponse
+    public function refresh(PayPalSubscriptionRequest $request, WorkspaceContext $context, PayPalSubscriptions $subscriptions): RedirectResponse
     {
         $workspace = $context->currentFor($request->user());
         Gate::authorize('manageBilling', $workspace);
-        $subscriptions->refresh($workspace);
+        $subscriptions->refresh($request->user(), (int) $request->validated('subscription_id'));
 
         return to_route('billing.index');
     }
 
-    public function cancel(Request $request, WorkspaceContext $context, PayPalSubscriptions $subscriptions): RedirectResponse
+    public function cancel(PayPalSubscriptionRequest $request, WorkspaceContext $context, PayPalSubscriptions $subscriptions): RedirectResponse
     {
         $workspace = $context->currentFor($request->user());
         Gate::authorize('manageBilling', $workspace);
-        $subscriptions->cancel($workspace);
+        $subscriptions->cancel($request->user(), (int) $request->validated('subscription_id'));
 
         return to_route('billing.index');
     }

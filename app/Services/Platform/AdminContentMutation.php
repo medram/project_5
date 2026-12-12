@@ -7,6 +7,7 @@ use App\Models\BioPage;
 use App\Models\Link;
 use App\Models\LinkPage;
 use App\Models\User;
+use App\Services\Billing\AccountBillingLock;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -48,7 +49,8 @@ class AdminContentMutation
             $this->authorization->lockSuperAdmin();
             $actor = User::query()->whereKey($request->user()->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($this->authorization->allows($actor, $scope['permission']), 403);
-            $lockedRoot = $root->newQuery()->whereKey($root->getKey())->lockForUpdate()->firstOrFail();
+            $lockedWorkspace = app(AccountBillingLock::class)->workspace($scope['workspace'], (int) $actor->getKey());
+            $lockedRoot = $root->newQuery()->whereKey($root->getKey())->where('workspace_id', $lockedWorkspace->getKey())->lockForUpdate()->firstOrFail();
             abort_unless((int) $lockedRoot->getAttribute('workspace_id') === (int) $scope['workspace']->getKey(), 404);
             $before = $this->capture($request, $lockedRoot);
 

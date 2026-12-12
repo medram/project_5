@@ -5,6 +5,7 @@ namespace App\Services\Workspaces;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceAudit;
+use App\Services\Billing\AccountBillingLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -52,7 +53,8 @@ class WorkspaceMembershipService
     public function remove(User $actor, Workspace $workspace, User $member): void
     {
         DB::transaction(function () use ($actor, $workspace, $member): void {
-            $lockedWorkspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->getKey());
+            $lockedWorkspace = app(AccountBillingLock::class)
+                ->workspace($workspace, (int) $member->getKey());
             Gate::authorize('manageMembers', $lockedWorkspace);
             $actorRole = $this->lockMemberRole($lockedWorkspace, $actor);
             $memberRole = $this->lockMemberRole($lockedWorkspace, $member);

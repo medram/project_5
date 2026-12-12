@@ -8,9 +8,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Pivot;
-use Laravel\Cashier\Billable;
-use Laravel\Cashier\Cashier;
-use Laravel\Cashier\Subscription;
 
 /**
  * @property-read int|null $links_count
@@ -23,8 +20,6 @@ use Laravel\Cashier\Subscription;
 #[Fillable(['name', 'slug', 'owner_id', 'personal_owner_user_id'])]
 class Workspace extends Model
 {
-    use Billable;
-
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'workspace_user')->withPivot('role')->withTimestamps();
@@ -39,31 +34,6 @@ class Workspace extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
-    }
-
-    /** @return HasMany<Subscription, $this> */
-    public function subscriptions(): HasMany
-    {
-        return $this->hasMany(Cashier::$subscriptionModel, $this->getForeignKey())
-            ->orderByDesc('created_at');
-    }
-
-    /** @return HasMany<PayPalSubscription, $this> */
-    public function paypalSubscriptions(): HasMany
-    {
-        return $this->hasMany(PayPalSubscription::class);
-    }
-
-    /** @return HasMany<WorkspacePlanOverride, $this> */
-    public function planOverrides(): HasMany
-    {
-        return $this->hasMany(WorkspacePlanOverride::class);
-    }
-
-    /** @return HasMany<BillingHealthRecord, $this> */
-    public function billingHealthRecords(): HasMany
-    {
-        return $this->hasMany(BillingHealthRecord::class);
     }
 
     public function contentMedia(): HasMany

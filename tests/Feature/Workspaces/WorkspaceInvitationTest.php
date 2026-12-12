@@ -298,6 +298,37 @@ class WorkspaceInvitationTest extends TestCase
             ->assertRedirect();
     }
 
+    public function test_pooled_member_limit_counts_the_same_email_once_and_releases_on_revoke_or_expiry(): void
+    {
+        Notification::fake();
+        $owner = User::factory()->create();
+        $first = $this->teamWorkspace($owner, 'pro');
+        $second = $this->teamWorkspace($owner, 'pro');
+        DB::table('plans')->where('code', 'pro')->update(['member_limit' => 2]);
+
+        $this->actingAs($owner)
+            ->post("/workspaces/{$first->id}/invitations", ['email' => 'shared@example.test', 'role' => 'member'])
+            ->assertRedirect();
+        $this->actingAs($owner)
+            ->post("/workspaces/{$second->id}/invitations", ['email' => 'SHARED@example.test', 'role' => 'member'])
+            ->assertRedirect();
+        $this->actingAs($owner)
+            ->post("/workspaces/{$second->id}/invitations", ['email' => 'third@example.test', 'role' => 'member'])
+            ->assertSessionHasErrors('plan');
+        $this->assertSame(2, DB::table('workspace_invitations')->whereRaw('LOWER(email) = ?', ['shared@example.test'])->count());
+
+        $secondInvitation = (int) DB::table('workspace_invitations')->where('workspace_id', $second->id)->value('id');
+        $this->actingAs($owner)->delete("/workspaces/{$second->id}/invitations/{$secondInvitation}")->assertRedirect();
+        $this->actingAs($owner)
+            ->post("/workspaces/{$second->id}/invitations", ['email' => 'third@example.test', 'role' => 'member'])
+            ->assertSessionHasErrors('plan');
+
+        DB::table('workspace_invitations')->where('workspace_id', $first->id)->update(['expires_at' => now()->subDay()]);
+        $this->actingAs($owner)
+            ->post("/workspaces/{$second->id}/invitations", ['email' => 'third@example.test', 'role' => 'member'])
+            ->assertRedirect();
+    }
+
     public function test_invitation_listing_is_workspace_scoped_and_never_exposes_token_hash(): void
     {
         Notification::fake();
@@ -374,7 +405,7 @@ class WorkspaceInvitationTest extends TestCase
         $now = now();
         $workspaceId = DB::table('workspaces')->insertGetId([
             'name' => 'Product Team',
-            'slug' => 'product-team-'.$owner->id,
+            'slug' => 'product-team-'.$owner->id.'-'.DB::table('workspaces')->count(),
             'personal_owner_user_id' => null,
             'owner_id' => $owner->id,
             'created_at' => $now,

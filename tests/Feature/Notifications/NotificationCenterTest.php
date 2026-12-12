@@ -288,7 +288,8 @@ class NotificationCenterTest extends TestCase
 
         $billingData = $this->notificationData($billingOwner, 'billing');
         $this->assertSame('billing', $billingData['category']);
-        $this->assertSame($billingWorkspace->id, $billingData['workspace_id']);
+        $this->assertSame('account', $billingData['target_type']);
+        $this->assertSame($billingOwner->id, $billingData['target_id']);
     }
 
     public function test_accepting_a_workspace_invitation_notifies_its_managers(): void

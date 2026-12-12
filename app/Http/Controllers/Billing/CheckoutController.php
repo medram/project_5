@@ -49,15 +49,11 @@ class CheckoutController extends Controller
             ]);
         }
 
-        $url = $this->checkout->startStripe($workspace, $plan, $interval, $priceId, [
+        $url = $this->checkout->startStripe($request->user(), $plan, $interval, $priceId, [
             'success_url' => route('billing.checkout.success').'?session_id={CHECKOUT_SESSION_ID}',
             'cancel_url' => route('billing.checkout.cancel'),
             'allow_promotion_codes' => (bool) config('linkpilot.billing.promotion_codes'),
             'billing_address_collection' => ($subscriptions['billing_address_collection'] ?? 'auto') === 'required' ? 'required' : 'auto',
-            'client_reference_id' => (string) $workspace->getKey(),
-            'subscription_data' => [
-                'metadata' => ['workspace_id' => (string) $workspace->getKey()],
-            ],
         ]);
 
         return Inertia::location($url);

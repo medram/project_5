@@ -67,15 +67,11 @@ export type AdminOverride = {
 };
 
 export type AdminSubscriptionRow = {
-    workspace: {
+    account: {
         id: number;
         name: string;
-        membersCount: number;
-        owner: {
-            id: number;
-            name: string;
-            email: string;
-        } | null;
+        email: string;
+        workspacesCount: number;
     };
     effectivePlan: {
         code: string;
@@ -83,24 +79,26 @@ export type AdminSubscriptionRow = {
         source: string;
         overrideExpiresAt: string | null;
     };
-    provider: {
-        name: 'stripe' | 'paypal' | null;
+    providers: Array<{
+        id: number;
+        profileId: number;
+        name: 'stripe' | 'paypal';
         amount: number | null;
         currency: string | null;
         interval: string | null;
         configured: boolean;
-        status: string | null;
+        status: string;
         priceId: string | null;
         currentPeriodEnd: string | null;
         endsAt: string | null;
         canCancel: boolean;
         canResume: boolean;
-    };
+    }>;
     overrides: AdminOverride[];
 };
 
 export type AdminSubscriptionsPageProps = {
-    workspaces: {
+    accounts: {
         data: AdminSubscriptionRow[];
         current_page: number;
         last_page: number;

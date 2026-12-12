@@ -73,6 +73,7 @@ type PendingAction = {
 
 export default function AdminUserShow({
     account,
+    accountPlan,
     security,
     workspaces,
     roles,
@@ -81,10 +82,7 @@ export default function AdminUserShow({
     const { auth } = usePage().props;
     const can = (permission: string) =>
         auth.adminAbilities.includes(permission);
-    const personalWorkspace = workspaces.find(
-        (workspace) => workspace.isPersonal,
-    );
-    const currentPlanCode = personalWorkspace?.plan.code ?? '';
+    const currentPlanCode = accountPlan.code;
     const [pending, setPending] = useState<PendingAction | null>(null);
     const [processing, setProcessing] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -349,7 +347,7 @@ export default function AdminUserShow({
                     ? `Change plan to ${plan.name}?`
                     : `Assign ${plan.name}?`,
                 description:
-                    'This records a local platform override for the personal workspace. Provider billing remains untouched.',
+                    'This records a local platform override for the whole account. Provider billing remains untouched.',
                 confirmLabel: currentPlanCode
                     ? 'Update plan'
                     : `Assign ${plan.name}`,
@@ -590,14 +588,15 @@ export default function AdminUserShow({
 
                     <Card>
                         <CardHeader className="gap-1">
-                            <CardTitle>Plan</CardTitle>
+                            <CardTitle>Account plan</CardTitle>
                             <CardDescription>
-                                Select a different plan to update the personal
-                                workspace. Provider billing remains untouched.
+                                One effective plan applies across every
+                                workspace this account owns. Provider billing
+                                remains untouched.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-3">
-                            <PlanBadge plan={personalWorkspace?.plan ?? null} />
+                            <PlanBadge plan={accountPlan} />
                             {can('admin.billing.manage') && !account.isSelf && (
                                 <div className="flex flex-col gap-2 sm:flex-row">
                                     <Select
@@ -606,7 +605,7 @@ export default function AdminUserShow({
                                     >
                                         <SelectTrigger
                                             className="h-9 min-h-11 w-full sm:min-h-0"
-                                            aria-label="Personal workspace plan"
+                                            aria-label="Account plan"
                                         >
                                             <SelectValue placeholder="Select a plan">
                                                 {selectedPlan?.name}

@@ -9,6 +9,7 @@ use App\Models\Plan;
 use App\Models\PlatformRole;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\EffectiveAccountPlan;
 use App\Services\Billing\WorkspaceUsage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,12 +20,16 @@ use Laravel\Fortify\Features;
 
 class AdminUserShowController extends Controller
 {
-    public function __construct(private readonly WorkspaceUsage $usage) {}
+    public function __construct(
+        private readonly WorkspaceUsage $usage,
+        private readonly EffectiveAccountPlan $effectivePlan,
+    ) {}
 
     public function __invoke(Request $request, User $user): Response
     {
         $account = $user;
         $account->load(['avatarMedia:id,public_id', 'platformRoles:id,code,name']);
+        $accountEffective = $this->effectivePlan->for($account);
 
         $workspaces = $account->workspaces()
             ->withPivot('role')
@@ -116,20 +121,27 @@ class AdminUserShowController extends Controller
                 'tokenCount' => $account->tokens()->count(),
                 'tokens' => $tokens,
             ],
+            'accountPlan' => [
+                'code' => $accountEffective['plan']->code,
+                'name' => $accountEffective['plan']->name,
+                'source' => $accountEffective['source'],
+                'subscriptionStatus' => $accountEffective['subscription'] instanceof PayPalSubscription
+                    ? $accountEffective['subscription']->status : $accountEffective['subscription']?->stripe_status,
+            ],
             'workspaces' => $workspaces,
             'roles' => $roleOptions->map(fn (PlatformRole $role): array => [
-                    'code' => $role->code,
-                    'name' => $role->name,
-                    'isBuiltIn' => PlatformRoleCode::tryFrom($role->code) !== null,
-                    'isAssignedToActor' => in_array($role->code, $actorRoles, true),
-                    'permissions' => array_map(
-                        fn ($permission): array => [
-                            'value' => $permission->value,
-                            'label' => $permission->label(),
-                        ],
-                        $role->permissions(),
-                    ),
-                ])->values()->all(),
+                'code' => $role->code,
+                'name' => $role->name,
+                'isBuiltIn' => PlatformRoleCode::tryFrom($role->code) !== null,
+                'isAssignedToActor' => in_array($role->code, $actorRoles, true),
+                'permissions' => array_map(
+                    fn ($permission): array => [
+                        'value' => $permission->value,
+                        'label' => $permission->label(),
+                    ],
+                    $role->permissions(),
+                ),
+            ])->values()->all(),
             'plans' => Plan::query()
                 ->where('is_active', true)
                 ->orderBy('monthly_price')

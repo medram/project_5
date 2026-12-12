@@ -31,6 +31,12 @@ const detail: AdminUserDetailProps = {
         tokenCount: 0,
         tokens: [],
     },
+    accountPlan: {
+        code: 'pro',
+        name: 'Pro',
+        source: 'manual',
+        subscriptionStatus: null,
+    },
     workspaces: [
         {
             id: 1,
@@ -88,10 +94,10 @@ function renderUserDetail(): string {
 }
 
 describe('admin user plan editor', () => {
-    it('shows the current personal plan and an update action before a change', () => {
+    it('shows the current account plan and an update action before a change', () => {
         const html = renderUserDetail();
         const planControl = html.match(
-            /<button(?=[^>]*aria-label="Personal workspace plan")[^>]*>([\s\S]*?)<\/button>/,
+            /<button(?=[^>]*aria-label="Account plan")[^>]*>([\s\S]*?)<\/button>/,
         );
 
         expect(planControl?.[1]).toContain('Pro');

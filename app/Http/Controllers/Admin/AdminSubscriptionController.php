@@ -4,19 +4,22 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\PlatformPermission;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\AdminBillingOverrideRequest;
+use App\Http\Requests\Admin\AdminBillingSubscriptionRequest;
 use App\Http\Requests\Admin\AdminOverrideRevokeRequest;
-use App\Http\Requests\Admin\AdminWorkspaceOverrideRequest;
+use App\Models\BillingPlanOverride;
 use App\Models\Plan;
-use App\Models\Workspace;
-use App\Models\WorkspacePlanOverride;
+use App\Models\PlanStripePrice;
+use App\Models\User;
+use App\Services\Billing\BillingPlanOverrides;
+use App\Services\Billing\EffectiveAccountPlan;
 use App\Services\Billing\PayPalReadiness;
 use App\Services\Billing\PayPalSubscriptions;
 use App\Services\Billing\StripeReadiness;
-use App\Services\Billing\WorkspacePlanOverrides;
-use App\Services\Billing\WorkspaceUsage;
 use App\Services\Platform\AdminAudit;
 use App\Services\Platform\PlatformAuthorization;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -28,8 +31,8 @@ use Throwable;
 class AdminSubscriptionController extends Controller
 {
     public function __construct(
-        private readonly WorkspaceUsage $usage,
-        private readonly WorkspacePlanOverrides $overrides,
+        private readonly EffectiveAccountPlan $effectivePlan,
+        private readonly BillingPlanOverrides $overrides,
         private readonly PayPalSubscriptions $paypal,
         private readonly PayPalReadiness $paypalReadiness,
         private readonly StripeReadiness $readiness,
@@ -39,262 +42,195 @@ class AdminSubscriptionController extends Controller
 
     public function index(Request $request): Response
     {
-        $filters = $request->validate([
-            'q' => ['nullable', 'string', 'max:100'],
-        ]);
+        $filters = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
         $search = trim((string) ($filters['q'] ?? ''));
         $now = now();
-
-        $query = Workspace::query()
+        $query = User::query()
             ->with([
-                'owner:id,name,email',
-                'planOverrides' => fn ($overrides) => $overrides
-                    ->with('plan:id,code,name')
-                    ->orderByRaw('expires_at IS NULL, expires_at asc')
-                    ->orderByDesc('id'),
-                'subscriptions' => fn ($subscriptions) => $subscriptions->orderByDesc('created_at')->orderByDesc('id'),
-                'paypalSubscriptions' => fn ($subscriptions) => $subscriptions->with('price')->orderByDesc('id'),
+                'billingProfiles' => fn ($profiles) => $profiles->orderBy('id'),
+                'billingProfiles.planOverrides' => fn ($overrides) => $overrides
+                    ->with('plan:id,code,name')->orderByRaw('expires_at IS NULL, expires_at asc')->orderByDesc('id'),
+                'billingProfiles.subscriptions' => fn ($subscriptions) => $subscriptions->orderByDesc('created_at')->orderByDesc('id'),
+                'billingProfiles.paypalSubscriptions' => fn ($subscriptions) => $subscriptions->with('price')->orderByDesc('id'),
             ])
-            ->withCount('members');
-
+            ->withCount('ownedWorkspaces');
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
-            $query->where(fn ($workspaces) => $workspaces
+            $query->where(fn (Builder $accounts) => $accounts
                 ->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
-                ->orWhereHas('owner', fn ($owner) => $owner
-                    ->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$pattern])));
+                ->orWhereRaw("email LIKE ? ESCAPE '!'", [$pattern])
+                ->orWhereHas('ownedWorkspaces', fn ($workspaces) => $workspaces->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])));
         }
 
-        $workspaces = $query
-            ->orderBy('id')
-            ->paginate(20)
-            ->withQueryString()
-            ->through(function (Workspace $workspace) use ($now): array {
-                $effective = $this->usage->effectivePlanFor($workspace);
-                $subscription = $workspace->subscriptions->first();
-                $paypal = $workspace->paypalSubscriptions->first(fn ($item) => in_array($item->status, ['ACTIVE', 'SUSPENDED', 'PAYMENT_FAILED'], true))
-                    ?? $workspace->paypalSubscriptions->first();
-                $showPayPal = $paypal !== null && ($effective['source'] === 'paypal'
-                    || ($effective['source'] !== 'stripe' && ($subscription === null || ! in_array($subscription->stripe_status, ['active', 'trialing'], true))));
-                $activeOverrides = $workspace->planOverrides
-                    ->filter(fn (WorkspacePlanOverride $override): bool => $override->revoked_at === null
-                        && ($override->starts_at === null || $override->starts_at->lessThanOrEqualTo($now))
-                        && ($override->expires_at === null || $override->expires_at->greaterThan($now)))
-                    ->values();
-
-                return [
-                    'workspace' => [
-                        'id' => $workspace->id,
-                        'name' => $workspace->name,
-                        'membersCount' => (int) $workspace->members_count,
-                        'owner' => $workspace->owner === null ? null : [
-                            'id' => $workspace->owner->id,
-                            'name' => $workspace->owner->name,
-                            'email' => $workspace->owner->email,
-                        ],
-                    ],
-                    'effectivePlan' => [
-                        'code' => $effective['plan']->code,
-                        'name' => $effective['plan']->name,
-                        'source' => $effective['source'],
-                        'overrideExpiresAt' => $effective['override']?->expires_at?->toISOString(),
-                    ],
-                    'provider' => [
-                        'name' => $showPayPal ? 'paypal' : ($subscription === null ? null : 'stripe'),
-                        'configured' => $showPayPal ? $this->paypalReadiness->configured() : $this->readiness->configured(),
-                        'status' => $showPayPal ? $paypal->status : $subscription?->stripe_status,
-                        'priceId' => $showPayPal ? $paypal->price?->paypal_plan_id : $subscription?->stripe_price,
-                        'amount' => $showPayPal ? $paypal->price?->unit_amount : null,
-                        'currency' => $showPayPal ? $paypal->price?->currency : null,
-                        'interval' => $showPayPal ? $paypal->price?->interval : null,
-                        'currentPeriodEnd' => $showPayPal ? $paypal->next_billing_at?->toISOString() : $subscription?->currentPeriodEnd()?->toISOString(),
-                        'endsAt' => $showPayPal ? null : $subscription?->ends_at?->toISOString(),
-                        'canCancel' => $showPayPal
-                            ? $this->paypalReadiness->configured() && in_array($paypal->status, ['ACTIVE', 'SUSPENDED', 'PAYMENT_FAILED'], true)
-                            : ($subscription !== null && $subscription->ends_at === null && $this->readiness->configured()),
-                        'canResume' => ! $showPayPal && $subscription !== null
-                            && $subscription->ends_at !== null
-                            && $subscription->ends_at->isFuture()
-                            && $this->readiness->configured(),
-                    ],
-                    'overrides' => $activeOverrides
-                        ->map(fn (WorkspacePlanOverride $override): array => [
-                            'id' => $override->id,
-                            'plan' => $override->plan === null ? null : [
-                                'code' => $override->plan->code,
-                                'name' => $override->plan->name,
-                            ],
-                            'source' => $override->source,
-                            'reason' => $override->reason,
-                            'startsAt' => $override->starts_at?->toISOString(),
-                            'expiresAt' => $override->expires_at?->toISOString(),
-                        ])
-                        ->all(),
-                ];
-            });
+        $accounts = $query->orderBy('id')->paginate(20)->withQueryString()
+            ->through(fn (User $account): array => $this->accountRow($account, $now));
 
         return Inertia::render('admin/subscriptions/index', [
-            'workspaces' => $workspaces,
+            'accounts' => $accounts,
             'filters' => ['q' => $search],
-            'plans' => Plan::query()
-                ->where('is_active', true)
-                ->orderBy('monthly_price')
-                ->get(['code', 'name'])
-                ->map(fn (Plan $plan): array => ['code' => $plan->code, 'name' => $plan->name])
-                ->all(),
-            'sources' => WorkspacePlanOverrides::SOURCES,
-            'readiness' => [
-                'configured' => $this->readiness->configured(),
-                'missing' => $this->readiness->missing(),
-            ],
+            'plans' => Plan::query()->where('is_active', true)->orderBy('monthly_price')
+                ->get(['code', 'name'])->map(fn (Plan $plan): array => ['code' => $plan->code, 'name' => $plan->name])->all(),
+            'sources' => BillingPlanOverrides::SOURCES,
+            'readiness' => ['configured' => $this->readiness->configured(), 'missing' => $this->readiness->missing()],
         ]);
     }
 
-    public function cancel(Request $request, Workspace $workspace): RedirectResponse
+    public function cancel(AdminBillingSubscriptionRequest $request, User $user): RedirectResponse
     {
         $this->assertProviderManagement($request);
-        $provider = $request->validate(['provider' => ['nullable', 'in:stripe,paypal']])['provider'] ?? 'stripe';
+        $provider = $request->validated('provider');
         if ($provider === 'paypal') {
-            $this->paypal->cancel($workspace);
-            $actor = $request->user();
-            abort_if($actor === null, 403);
-            $this->audit->record($actor, PlatformPermission::AdminBillingManage, 'cancel_subscription', $workspace, null, [
-                'provider' => 'paypal',
-                'provider_status' => 'CANCELLED',
-            ]);
+            $this->paypal->cancel($user, (int) $request->validated('subscription_id'));
+            $this->record($request, $user, 'cancel_subscription', ['provider' => 'paypal', 'provider_status' => 'CANCELLED']);
 
             return back(fallback: route('admin.subscriptions.index'));
         }
+
         $this->assertStripeReady();
-        $subscription = $this->latestSubscription($workspace);
-
-        if ($subscription === null) {
-            throw ValidationException::withMessages(['provider' => 'This workspace has no provider subscription.']);
-        }
-
+        $subscription = $this->stripeSubscription($user, (int) $request->validated('subscription_id'));
         if ($subscription->ends_at !== null) {
             throw ValidationException::withMessages(['provider' => 'This subscription is already scheduled to end.']);
         }
-
         try {
             $subscription->cancel();
         } catch (Throwable) {
             throw ValidationException::withMessages(['provider' => 'Stripe did not accept the cancellation. Check provider readiness and try again.']);
         }
-
-        $actor = $request->user();
-        abort_if($actor === null, 403);
-        $this->audit->record(
-            $actor,
-            PlatformPermission::AdminBillingManage,
-            'cancel_subscription',
-            $workspace,
-            null,
-            ['provider_status' => $subscription->stripe_status],
-        );
+        $this->record($request, $user, 'cancel_subscription', ['provider' => 'stripe', 'provider_status' => $subscription->stripe_status]);
 
         return back(fallback: route('admin.subscriptions.index'));
     }
 
-    public function resume(Request $request, Workspace $workspace): RedirectResponse
+    public function resume(AdminBillingSubscriptionRequest $request, User $user): RedirectResponse
     {
         $this->assertProviderManagement($request);
+        if ($request->validated('provider') !== 'stripe') {
+            throw ValidationException::withMessages(['provider' => 'Only Stripe subscriptions can be resumed.']);
+        }
         $this->assertStripeReady();
-        $subscription = $this->latestSubscription($workspace);
-
-        if ($subscription === null || ! $subscription->onGracePeriod()) {
+        $subscription = $this->stripeSubscription($user, (int) $request->validated('subscription_id'));
+        if (! $subscription->onGracePeriod()) {
             throw ValidationException::withMessages(['provider' => 'This subscription is not within a restorable grace period.']);
         }
-
         try {
             $subscription->resume();
         } catch (Throwable) {
             throw ValidationException::withMessages(['provider' => 'Stripe did not accept the resume. Check provider readiness and try again.']);
         }
-
-        $actor = $request->user();
-        abort_if($actor === null, 403);
-        $this->audit->record(
-            $actor,
-            PlatformPermission::AdminBillingManage,
-            'resume_subscription',
-            $workspace,
-            null,
-            ['provider_status' => $subscription->stripe_status],
-        );
+        $this->record($request, $user, 'resume_subscription', ['provider' => 'stripe', 'provider_status' => $subscription->stripe_status]);
 
         return back(fallback: route('admin.subscriptions.index'));
     }
 
-    public function storeOverride(AdminWorkspaceOverrideRequest $request, Workspace $workspace): RedirectResponse
+    public function storeOverride(AdminBillingOverrideRequest $request, User $user): RedirectResponse
     {
         $actor = $request->user();
         abort_if($actor === null, 403);
         abort_unless($this->authorization->allows($actor, PlatformPermission::AdminBillingManage), 403);
-
         $validated = $request->validated();
-        $plan = Plan::query()
-            ->where('code', $validated['plan'])
-            ->where('is_active', true)
-            ->sole();
+        $plan = Plan::query()->where('code', $validated['plan'])->where('is_active', true)->sole();
         $expiresAt = isset($validated['expires_at'])
             ? CarbonImmutable::parse($validated['expires_at'], 'UTC')->endOfDay()
             : null;
-
-        $override = $this->overrides->assign(
-            $workspace,
-            $plan,
-            $actor,
-            $validated['source'],
-            trim($validated['reason']),
-            null,
-            $expiresAt,
-        );
+        $override = $this->overrides->assign($user, $plan, $actor, $validated['source'], trim($validated['reason']), null, $expiresAt);
 
         if ($override->wasRecentlyCreated) {
-            $this->audit->record(
-                $actor,
-                PlatformPermission::AdminBillingManage,
-                'assign_override',
-                $workspace,
-                trim($validated['reason']),
-                [
-                    'plan' => $plan->code,
-                    'source' => $validated['source'],
-                    'expires_at' => $expiresAt?->toDateString(),
-                ],
-            );
+            $this->audit->record($actor, PlatformPermission::AdminBillingManage, 'assign_override', $user, trim($validated['reason']), [
+                'plan' => $plan->code, 'source' => $validated['source'], 'expires_at' => $expiresAt?->toDateString(), 'override_id' => $override->id,
+            ]);
         }
 
         return back(fallback: route('admin.subscriptions.index'));
     }
 
-    public function revokeOverride(
-        AdminOverrideRevokeRequest $request,
-        Workspace $workspace,
-        WorkspacePlanOverride $override,
-    ): RedirectResponse {
-        abort_unless((int) $override->workspace_id === (int) $workspace->getKey(), 404);
+    public function revokeOverride(AdminOverrideRevokeRequest $request, User $user, BillingPlanOverride $override): RedirectResponse
+    {
+        abort_unless((int) $override->billingProfile->user_id === (int) $user->getKey(), 404);
         $actor = $request->user();
         abort_if($actor === null, 403);
         abort_unless($this->authorization->allows($actor, PlatformPermission::AdminBillingManage), 403);
-
         $wasActive = $override->revoked_at === null;
         $this->overrides->revoke($override, $actor, trim($request->validated()['reason']));
-
         if ($wasActive) {
-            $this->audit->record(
-                $actor,
-                PlatformPermission::AdminBillingManage,
-                'revoke_override',
-                $workspace,
-                trim($request->validated()['reason']),
-                ['override_id' => $override->id],
-            );
+            $this->audit->record($actor, PlatformPermission::AdminBillingManage, 'revoke_override', $user, trim($request->validated()['reason']), ['override_id' => $override->id]);
         }
 
         return back(fallback: route('admin.subscriptions.index'));
+    }
+
+    /** @return array<string, mixed> */
+    private function accountRow(User $account, mixed $now): array
+    {
+        $effective = $this->effectivePlan->for($account);
+        $profiles = $account->billingProfiles;
+        $providers = [];
+
+        foreach ($profiles as $profile) {
+            foreach ($profile->subscriptions as $subscription) {
+                $live = in_array($subscription->stripe_status, ['active', 'trialing', 'past_due'], true)
+                    || ($subscription->stripe_status === 'canceled' && $subscription->ends_at?->isFuture());
+                if (! $live && (int) $profile->subscriptions->max('id') !== (int) $subscription->id) {
+                    continue;
+                }
+                $prices = collect([$subscription->stripe_price])->merge($subscription->items->pluck('stripe_price'))->filter()->unique();
+                $mapping = PlanStripePrice::query()->whereIn('stripe_price_id', $prices)->get()->keyBy('stripe_price_id')
+                    ->map(fn (PlanStripePrice $price) => $price)->first(fn (?PlanStripePrice $price) => $price !== null);
+                $providers[] = [
+                    'id' => $subscription->id, 'profileId' => $profile->id, 'name' => 'stripe',
+                    'configured' => $this->readiness->configured(), 'status' => $subscription->stripe_status,
+                    'priceId' => $subscription->stripe_price,
+                    'amount' => $mapping?->verified_at !== null ? $mapping?->unit_amount : null,
+                    'currency' => $mapping?->verified_at !== null ? $mapping?->currency : null,
+                    'interval' => $mapping?->interval, 'currentPeriodEnd' => null,
+                    'endsAt' => $subscription->ends_at?->toISOString(),
+                    'canCancel' => $subscription->ends_at === null && $this->readiness->configured(),
+                    'canResume' => $subscription->ends_at !== null && $subscription->ends_at->isFuture() && $this->readiness->configured(),
+                ];
+            }
+            foreach ($profile->paypalSubscriptions as $subscription) {
+                $live = in_array($subscription->status, ['APPROVAL_PENDING', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'PAYMENT_FAILED'], true);
+                if (! $live && (int) $profile->paypalSubscriptions->max('id') !== (int) $subscription->id) {
+                    continue;
+                }
+                $providers[] = [
+                    'id' => $subscription->id, 'profileId' => $profile->id, 'name' => 'paypal',
+                    'configured' => $this->paypalReadiness->configured(), 'status' => $subscription->status,
+                    'priceId' => $subscription->price?->paypal_plan_id, 'amount' => $subscription->price?->unit_amount,
+                    'currency' => $subscription->price?->currency, 'interval' => $subscription->price?->interval,
+                    'currentPeriodEnd' => $subscription->next_billing_at?->toISOString(), 'endsAt' => null,
+                    'canCancel' => $this->paypalReadiness->configured() && in_array($subscription->status, ['ACTIVE', 'SUSPENDED', 'PAYMENT_FAILED'], true),
+                    'canResume' => false,
+                ];
+            }
+        }
+        usort($providers, fn (array $left, array $right): int => [$left['profileId'], $right['id']] <=> [$right['profileId'], $left['id']]);
+
+        $activeOverrides = $profiles->flatMap->planOverrides
+            ->filter(fn (BillingPlanOverride $override): bool => $override->revoked_at === null
+                && ($override->starts_at === null || $override->starts_at->lessThanOrEqualTo($now))
+                && ($override->expires_at === null || $override->expires_at->greaterThan($now)))
+            ->values();
+
+        return [
+            'account' => ['id' => $account->id, 'name' => $account->name, 'email' => $account->email, 'workspacesCount' => (int) $account->owned_workspaces_count],
+            'effectivePlan' => [
+                'code' => $effective['plan']->code, 'name' => $effective['plan']->name,
+                'source' => $effective['source'], 'overrideExpiresAt' => $effective['override']?->expires_at?->toISOString(),
+            ],
+            'providers' => $providers,
+            'overrides' => $activeOverrides->map(fn (BillingPlanOverride $override): array => [
+                'id' => $override->id,
+                'plan' => $override->plan === null ? null : ['code' => $override->plan->code, 'name' => $override->plan->name],
+                'source' => $override->source, 'reason' => $override->reason,
+                'startsAt' => $override->starts_at?->toISOString(), 'expiresAt' => $override->expires_at?->toISOString(),
+            ])->all(),
+        ];
+    }
+
+    private function stripeSubscription(User $account, int $id): Subscription
+    {
+        return Subscription::query()->whereIn('billing_profile_id', $account->billingProfiles()->select('id'))
+            ->findOrFail($id);
     }
 
     private function assertProviderManagement(Request $request): void
@@ -311,11 +247,11 @@ class AdminSubscriptionController extends Controller
         }
     }
 
-    private function latestSubscription(Workspace $workspace): ?Subscription
+    /** @param array<string, mixed> $metadata */
+    private function record(Request $request, User $account, string $action, array $metadata): void
     {
-        return $workspace->subscriptions()
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->first();
+        $actor = $request->user();
+        abort_if($actor === null, 403);
+        $this->audit->record($actor, PlatformPermission::AdminBillingManage, $action, $account, null, $metadata);
     }
 }

@@ -63,15 +63,26 @@ export default function BillingIndex({
     effectivePlan,
     effectiveSource,
     override,
-    providerSubscription,
+    providerSubscriptions,
     plans,
     usage,
     canManageBilling,
     billing,
 }: BillingPageProps) {
     const [processing, setProcessing] = useState(false);
-    const [cancelOpen, setCancelOpen] = useState(false);
-    const [abandonOpen, setAbandonOpen] = useState(false);
+    const [cancelId, setCancelId] = useState<number | null>(null);
+    const [abandonId, setAbandonId] = useState<number | null>(null);
+    const [portalProfileId, setPortalProfileId] = useState<number | null>(null);
+    const effectiveSubscription = providerSubscriptions.find(
+        (subscription) => subscription.isEffective,
+    );
+    const liveSubscriptions = providerSubscriptions.filter(
+        (subscription) =>
+            subscription.onGracePeriod ||
+            !['canceled', 'incomplete_expired', 'CANCELLED', 'EXPIRED'].includes(
+                subscription.status,
+            ),
+    );
     const errorRef = useRef<HTMLDivElement>(null);
     const { errors } = usePage().props;
     const billingErrors = Object.entries(errors);
@@ -98,17 +109,17 @@ export default function BillingIndex({
         });
     }
 
-    function cancelPayPal() {
-        router.post(paypalCancel.url(), {}, {
+    function cancelPayPal(subscriptionId: number) {
+        router.post(paypalCancel.url(), { subscription_id: subscriptionId }, {
             preserveScroll: true,
             onStart: () => setProcessing(true),
-            onSuccess: () => setCancelOpen(false),
+            onSuccess: () => setCancelId(null),
             onError: focusErrors,
             onFinish: () => setProcessing(false),
         });
     }
-    function refreshPayPal() {
-        router.post(paypalRefresh.url(), {}, {
+    function refreshPayPal(subscriptionId: number) {
+        router.post(paypalRefresh.url(), { subscription_id: subscriptionId }, {
             preserveScroll: true,
             onStart: () => setProcessing(true),
             onError: focusErrors,
@@ -116,13 +127,22 @@ export default function BillingIndex({
         });
     }
 
-    function abandonCheckout() {
-        router.post(abandon.url(), {}, {
+    function abandonCheckout(attemptId: number) {
+        router.post(abandon.url(), { attempt_id: attemptId }, {
             preserveScroll: true,
             onStart: () => setProcessing(true),
-            onSuccess: () => setAbandonOpen(false),
+            onSuccess: () => setAbandonId(null),
             onError: focusErrors,
             onFinish: () => setProcessing(false),
+        });
+    }
+
+    function openPortal(profileId: number) {
+        setPortalProfileId(profileId);
+        router.get(portal.url({ query: { profile_id: profileId } }), {}, {
+            preserveScroll: true,
+            onError: focusErrors,
+            onFinish: () => setPortalProfileId(null),
         });
     }
 
@@ -136,9 +156,11 @@ export default function BillingIndex({
     }
 
     const providerManaged = effectiveSource === 'stripe' || effectiveSource === 'paypal';
-    const subscriptionMessage = providerSubscription?.provider === 'paypal'
+    const subscriptionMessage = effectiveSubscription?.provider === 'paypal'
         ? 'Cancel the PayPal subscription before changing plans'
         : 'Manage the paid subscription in the Stripe portal before changing plans';
+    const pendingCheckouts = billing.pendingCheckouts;
+    const hasPendingCheckout = pendingCheckouts.length > 0;
 
     return (
         <>
@@ -147,7 +169,9 @@ export default function BillingIndex({
             <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 px-5 pt-4 pb-10">
                 <PageHeader
                     title="Plan and usage"
-                    description="Your workspace plan, its limits, and what the current billing period includes."
+                    description={canManageBilling
+                        ? 'One plan and one usage allowance across the workspaces you own.'
+                        : "This workspace uses its owner's plan. Only the owner can view shared usage and manage billing."}
                 />
 
                 <div className="grid gap-4">
@@ -164,41 +188,209 @@ export default function BillingIndex({
                                     {effectivePlan.name}
                                 </p>
                                 <p className="text-sm tabular-nums">
-                                    {providerManaged
-                                        ? providerSubscription?.baseAmount !=
-                                              null &&
-                                          providerSubscription.currency
-                                            ? `${formatMoney(providerSubscription.baseAmount, providerSubscription.currency)}${providerSubscription.interval === 'year' ? '/yr' : providerSubscription.interval === 'month' ? '/mo' : ''}`
+                                    {providerManaged && effectiveSubscription
+                                        ? effectiveSubscription.baseAmount != null &&
+                                          effectiveSubscription.currency
+                                            ? `${formatMoney(effectiveSubscription.baseAmount, effectiveSubscription.currency)}${effectiveSubscription.interval === 'year' ? '/yr' : effectiveSubscription.interval === 'month' ? '/mo' : ''}`
                                             : 'Price unavailable'
                                         : `${override ? 'Catalog price: ' : ''}${formatAmount(effectivePlan, effectivePlan.monthlyPrice)}${effectivePlan.monthlyPrice !== null && effectivePlan.code !== 'free' ? '/mo' : ''}`}
                                 </p>
                             </div>
 
-                            {providerSubscription && (
-                                <div className="rounded-lg border p-3 text-sm">
+                            {liveSubscriptions.length > 1 && (
+                                <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-soft-foreground">
+                                    Multiple existing subscriptions are still billed
+                                    separately. Manage each below before starting
+                                    another.
+                                </p>
+                            )}
+
+                            {providerSubscriptions.map((subscription) => (
+                                <div
+                                    key={`${subscription.provider}-${subscription.id}`}
+                                    className="space-y-2 rounded-lg border p-3 text-sm"
+                                >
                                     <p className="font-medium">
-                                        {providerSubscription.provider === 'paypal' ? 'PayPal' : 'Stripe'} status:{' '}
-                                        {providerSubscription.status}
+                                        {subscription.provider === 'paypal'
+                                            ? 'PayPal'
+                                            : 'Stripe'}{' '}
+                                        status: {subscription.status}
+                                        {subscription.isEffective
+                                            ? ' · Current plan source'
+                                            : ''}
                                     </p>
-                                    {providerSubscription.interval && (
+                                    {subscription.interval && (
                                         <p className="text-muted-foreground">
                                             Billing interval:{' '}
-                                            {providerSubscription.interval ===
-                                            'year'
+                                            {subscription.interval === 'year'
                                                 ? 'Yearly'
                                                 : 'Monthly'}
                                         </p>
                                     )}
-                                    {providerSubscription.endsAt && (
+                                    {subscription.baseAmount != null &&
+                                        subscription.currency && (
+                                            <p className="text-muted-foreground tabular-nums">
+                                                {formatMoney(
+                                                    subscription.baseAmount,
+                                                    subscription.currency,
+                                                )}
+                                            </p>
+                                        )}
+                                    {subscription.endsAt && (
                                         <p className="text-muted-foreground">
                                             Access through{' '}
                                             {new Date(
-                                                providerSubscription.endsAt,
+                                                subscription.endsAt,
                                             ).toLocaleDateString()}
                                         </p>
                                     )}
+                                    <div className="flex flex-wrap gap-2">
+                                        {billing.portalReady &&
+                                            canManageBilling &&
+                                            subscription.provider ===
+                                                'stripe' && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    className="max-sm:min-h-11"
+                                                    disabled={processing}
+                                                    onClick={() =>
+                                                        openPortal(
+                                                            subscription.profileId,
+                                                        )
+                                                    }
+                                                >
+                                                    <ExternalLink data-icon="inline-start" />
+                                                    {portalProfileId ===
+                                                    subscription.profileId
+                                                        ? 'Opening portal…'
+                                                        : 'Open Stripe billing portal'}
+                                                </Button>
+                                            )}
+                                        {canManageBilling &&
+                                            subscription.provider ===
+                                                'paypal' &&
+                                            subscription.canRefresh &&
+                                            !hasPendingCheckout && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    className="max-sm:min-h-11"
+                                                    disabled={processing}
+                                                    onClick={() =>
+                                                        refreshPayPal(
+                                                            subscription.id,
+                                                        )
+                                                    }
+                                                >
+                                                    Refresh PayPal status
+                                                </Button>
+                                            )}
+                                        {canManageBilling &&
+                                            subscription.provider ===
+                                                'paypal' &&
+                                            subscription.canCancel && (
+                                                <AlertDialog
+                                                    open={
+                                                        cancelId ===
+                                                        subscription.id
+                                                    }
+                                                    onOpenChange={(open) =>
+                                                        setCancelId(
+                                                            open
+                                                                ? subscription.id
+                                                                : null,
+                                                        )
+                                                    }
+                                                >
+                                                    <AlertDialogTrigger asChild>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            className="max-sm:min-h-11"
+                                                            disabled={processing}
+                                                        >
+                                                            Cancel PayPal
+                                                            subscription now
+                                                        </Button>
+                                                    </AlertDialogTrigger>
+                                                    <AlertDialogContent>
+                                                        <AlertDialogHeader>
+                                                            <AlertDialogTitle>
+                                                                Cancel PayPal
+                                                                subscription?
+                                                            </AlertDialogTitle>
+                                                            <AlertDialogDescription>
+                                                                Cancellation
+                                                                takes effect
+                                                                immediately.
+                                                                Your paid
+                                                                subscription
+                                                                access will end
+                                                                once
+                                                                cancellation is
+                                                                confirmed.
+                                                            </AlertDialogDescription>
+                                                        </AlertDialogHeader>
+                                                        {billingErrors.length >
+                                                            0 && (
+                                                            <div
+                                                                ref={errorRef}
+                                                                role="alert"
+                                                                tabIndex={-1}
+                                                                className="text-sm text-destructive"
+                                                            >
+                                                                {billingErrors.map(
+                                                                    ([
+                                                                        key,
+                                                                        message,
+                                                                    ]) => (
+                                                                        <p
+                                                                            key={
+                                                                                key
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                message
+                                                                            }
+                                                                        </p>
+                                                                    ),
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                        <AlertDialogFooter>
+                                                            <AlertDialogCancel
+                                                                disabled={
+                                                                    processing
+                                                                }
+                                                            >
+                                                                Keep
+                                                                subscription
+                                                            </AlertDialogCancel>
+                                                            <AlertDialogAction
+                                                                disabled={
+                                                                    processing
+                                                                }
+                                                                onClick={(
+                                                                    event,
+                                                                ) => {
+                                                                    event.preventDefault();
+                                                                    cancelPayPal(
+                                                                        subscription.id,
+                                                                    );
+                                                                }}
+                                                            >
+                                                                {processing
+                                                                    ? 'Cancelling…'
+                                                                    : 'Cancel subscription'}
+                                                            </AlertDialogAction>
+                                                        </AlertDialogFooter>
+                                                    </AlertDialogContent>
+                                                </AlertDialog>
+                                            )}
+                                    </div>
                                 </div>
-                            )}
+                            ))}
 
                             {override && (
                                 <p className="text-sm text-muted-foreground">
@@ -209,68 +401,34 @@ export default function BillingIndex({
                                         ).toLocaleDateString()}`}
                                 </p>
                             )}
-
-                            {billing.portalReady && canManageBilling && providerSubscription?.provider === 'stripe' && (
-                                <Button type="button" variant="outline" className="max-sm:min-h-11" onClick={() => router.get(portal.url())}>
-                                    <ExternalLink data-icon="inline-start" />
-                                    Open Stripe billing portal
-                                </Button>
-                            )}
-                            {canManageBilling && providerSubscription?.provider === 'paypal' && !billing.pendingCheckout && (
-                                <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={processing} onClick={refreshPayPal}>
-                                    Refresh PayPal status
-                                </Button>
-                            )}
-                            {canManageBilling && providerSubscription?.provider === 'paypal' && providerSubscription.canCancel && (
-                                <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
-                                    <AlertDialogTrigger asChild>
-                                        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={processing}>Cancel PayPal subscription now</Button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                        <AlertDialogHeader>
-                                            <AlertDialogTitle>Cancel PayPal subscription?</AlertDialogTitle>
-                                            <AlertDialogDescription>
-                                                Cancellation takes effect immediately. Your paid subscription access will end once cancellation is confirmed.
-                                            </AlertDialogDescription>
-                                        </AlertDialogHeader>
-                                        {billingErrors.length > 0 && <div ref={errorRef} role="alert" tabIndex={-1} className="text-sm text-destructive">{billingErrors.map(([key, message]) => <p key={key}>{message}</p>)}</div>}
-                                        <AlertDialogFooter>
-                                            <AlertDialogCancel disabled={processing}>Keep subscription</AlertDialogCancel>
-                                            <AlertDialogAction disabled={processing} onClick={(event) => { event.preventDefault(); cancelPayPal(); }}>
-                                                {processing ? 'Cancelling…' : 'Cancel subscription'}
-                                            </AlertDialogAction>
-                                        </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                </AlertDialog>
-                            )}
-                            {billingErrors.length > 0 && !cancelOpen && !abandonOpen && (
+                            {billingErrors.length > 0 && cancelId === null && abandonId === null && (
                                 <div ref={errorRef} role="alert" tabIndex={-1} className="text-sm text-destructive">
                                     {billingErrors.map(([key, message]) => <p key={key}>{message}</p>)}
                                 </div>
                             )}
                         </CardContent>
                     </Card>
-                    {billing.pendingCheckout && (
-                        <Card>
+                    {pendingCheckouts.map((pendingCheckout) => (
+                        <Card key={pendingCheckout.id}>
                             <CardHeader>
                                 <CardTitle>A checkout is in progress</CardTitle>
                                 <CardDescription>
-                                    Finish or cancel your {billing.pendingCheckout.provider === 'paypal' ? 'PayPal' : 'Stripe'} checkout before starting another.
+                                    Finish or cancel your {pendingCheckout.provider === 'paypal' ? 'PayPal' : 'Stripe'} checkout before starting another.
                                 </CardDescription>
                             </CardHeader>
                             {canManageBilling && (
                                 <CardContent className="flex flex-wrap gap-2">
-                                    {billing.pendingCheckout.resumeUrl && (
+                                    {pendingCheckout.resumeUrl && (
                                         <Button asChild variant="outline" className="max-sm:min-h-11">
-                                            <a href={billing.pendingCheckout.resumeUrl}>Resume checkout</a>
+                                            <a href={pendingCheckout.resumeUrl}>Resume checkout</a>
                                         </Button>
                                     )}
-                                    {billing.pendingCheckout.provider === 'paypal' && (
-                                        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={processing} onClick={refreshPayPal}>
+                                    {pendingCheckout.provider === 'paypal' && pendingCheckout.paypalSubscriptionId !== null && (
+                                        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={processing} onClick={() => refreshPayPal(pendingCheckout.paypalSubscriptionId as number)}>
                                             Refresh PayPal status
                                         </Button>
                                     )}
-                                    <AlertDialog open={abandonOpen} onOpenChange={setAbandonOpen}>
+                                    <AlertDialog open={abandonId === pendingCheckout.id} onOpenChange={(open) => setAbandonId(open ? pendingCheckout.id : null)}>
                                         <AlertDialogTrigger asChild>
                                             <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={processing}>Cancel checkout</Button>
                                         </AlertDialogTrigger>
@@ -284,7 +442,7 @@ export default function BillingIndex({
                                             {billingErrors.length > 0 && <div ref={errorRef} role="alert" tabIndex={-1} className="text-sm text-destructive">{billingErrors.map(([key, message]) => <p key={key}>{message}</p>)}</div>}
                                             <AlertDialogFooter>
                                                 <AlertDialogCancel disabled={processing}>Keep checkout</AlertDialogCancel>
-                                                <AlertDialogAction disabled={processing} onClick={(event) => { event.preventDefault(); abandonCheckout(); }}>
+                                                <AlertDialogAction disabled={processing} onClick={(event) => { event.preventDefault(); abandonCheckout(pendingCheckout.id); }}>
                                                     {processing ? 'Cancelling…' : 'Cancel checkout'}
                                                 </AlertDialogAction>
                                             </AlertDialogFooter>
@@ -293,8 +451,7 @@ export default function BillingIndex({
                                 </CardContent>
                             )}
                         </Card>
-                    )}
-
+                    ))}
 
                     {!billing.checkoutReady && !billing.paypalReady && canManageBilling && (
                         <div className="rounded-xl border bg-card px-5 py-4">
@@ -308,25 +465,27 @@ export default function BillingIndex({
                         </div>
                     )}
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Usage</CardTitle>
-                            <CardDescription>
-                                Downgrades keep existing resources; only new
-                                over-limit writes are blocked.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="grid gap-3 md:grid-cols-2">
-                            {usageOrder.map(({ key, noun }) => (
-                                <UsageRow
-                                    key={key}
-                                    metric={usage[key]}
-                                    noun={noun}
-                                    metricKey={key}
-                                />
-                            ))}
-                        </CardContent>
-                    </Card>
+                    {usage && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Usage across your workspaces</CardTitle>
+                                <CardDescription>
+                                    Downgrades keep existing resources; only new
+                                    over-limit writes are blocked.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="grid gap-3 md:grid-cols-2">
+                                {usageOrder.map(({ key, noun }) => (
+                                    <UsageRow
+                                        key={key}
+                                        metric={usage[key]}
+                                        noun={noun}
+                                        metricKey={key}
+                                    />
+                                ))}
+                            </CardContent>
+                        </Card>
+                    )}
 
                     <div className="grid gap-4 xl:grid-cols-3">
                         {plans.map((plan) => {
@@ -401,7 +560,7 @@ export default function BillingIndex({
                                             </span>
                                         ) : plan.code === 'free' ? (
                                             canManageBilling &&
-                                            !billing.hasProviderSubscription && !billing.pendingCheckout ? (
+                                            !billing.hasProviderSubscription && !hasPendingCheckout ? (
                                                 <Button
                                                     type="button"
                                                     variant="outline"
@@ -413,7 +572,7 @@ export default function BillingIndex({
                                                 </Button>
                                             ) : (
                                                 <span className="text-sm text-muted-foreground">
-                                                    {billing.pendingCheckout
+                                                    {hasPendingCheckout
                                                         ? 'Finish or cancel the checkout in progress'
                                                         : billing.hasProviderSubscription
                                                           ? subscriptionMessage
@@ -422,7 +581,7 @@ export default function BillingIndex({
                                             )
                                         ) : canManageBilling &&
                                           billing.enabled &&
-                                          !billing.hasProviderSubscription && !billing.pendingCheckout ? (
+                                          !billing.hasProviderSubscription && !hasPendingCheckout ? (
                                             <div className="flex flex-wrap gap-2">
                                                 {billing.checkoutReady && plan.checkout.month && (
                                                     <Button type="button" className="max-sm:min-h-11" disabled={processing} onClick={() => startStripe(plan.code, 'month')}>
@@ -453,7 +612,7 @@ export default function BillingIndex({
                                             </div>
                                         ) : (
                                             <span className="text-sm text-muted-foreground">
-                                                {billing.pendingCheckout
+                                                {hasPendingCheckout
                                                     ? 'Finish or cancel the checkout in progress'
                                                     : billing.hasProviderSubscription
                                                       ? subscriptionMessage

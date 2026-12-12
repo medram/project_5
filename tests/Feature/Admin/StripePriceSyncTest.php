@@ -7,29 +7,34 @@ use App\Models\User;
 use App\Services\Billing\StripePlanPrices;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Stripe\Price;
 use Tests\TestCase;
 
 class StripePriceSyncTest extends TestCase
 {
     use RefreshDatabase;
-    private ?StripePlanPrices $fakePrices = null;
 
+    private ?StripePlanPrices $fakePrices = null;
 
     private function prices(array $prices): void
     {
         if ($this->fakePrices !== null) {
             $this->fakePrices->prices = $prices;
+
             return;
         }
-        $this->fakePrices = new class($prices) extends StripePlanPrices {
+        $this->fakePrices = new class($prices) extends StripePlanPrices
+        {
             public function __construct(public array $prices) {}
+
             public function retrieve(string $priceId): Price
             {
                 $value = $this->prices[$priceId] ?? new \RuntimeException('Provider unavailable');
                 if ($value instanceof \Throwable) {
                     throw $value;
                 }
+
                 return Price::constructFrom($value);
             }
         };
@@ -124,7 +129,7 @@ class StripePriceSyncTest extends TestCase
 
     public function test_migration_rejects_duplicate_current_ids_before_creating_history(): void
     {
-        \Illuminate\Support\Facades\Schema::dropIfExists('plan_stripe_prices');
+        Schema::dropIfExists('plan_stripe_prices');
         Plan::where('code', 'pro')->update(['stripe_monthly_price_id' => 'price_duplicate']);
         Plan::where('code', 'business')->update(['stripe_yearly_price_id' => 'price_duplicate']);
         $migration = require database_path('migrations/2026_11_22_000003_create_plan_stripe_prices_table.php');
@@ -133,7 +138,7 @@ class StripePriceSyncTest extends TestCase
             $this->fail('Duplicate price IDs must prevent migration.');
         } catch (\RuntimeException $exception) {
             $this->assertStringContainsString('duplicate', strtolower($exception->getMessage()));
-            $this->assertFalse(\Illuminate\Support\Facades\Schema::hasTable('plan_stripe_prices'));
+            $this->assertFalse(Schema::hasTable('plan_stripe_prices'));
         }
     }
 
@@ -166,7 +171,7 @@ class StripePriceSyncTest extends TestCase
         $plan->update(['stripe_monthly_price_id' => 'price_item']);
         DB::table('plan_stripe_prices')->insert(['plan_id' => $plan->id, 'stripe_price_id' => 'price_item', 'interval' => 'month', 'currency' => 'usd', 'created_at' => now(), 'updated_at' => now()]);
         $user = User::factory()->create();
-        $subscription = DB::table('subscriptions')->insertGetId(['workspace_id' => $user->personalWorkspace()->sole()->id, 'type' => 'default', 'stripe_id' => 'sub_item', 'stripe_status' => 'active', 'stripe_price' => null, 'created_at' => now(), 'updated_at' => now()]);
+        $subscription = $user->billingProfiles()->create(['legacy_workspace_id' => $user->personalWorkspace()->sole()->id])->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_item', 'stripe_status' => 'active', 'stripe_price' => null])->id;
         DB::table('subscription_items')->insert(['subscription_id' => $subscription, 'stripe_id' => 'si_item', 'stripe_product' => 'prod_item', 'stripe_price' => 'price_item', 'created_at' => now(), 'updated_at' => now()]);
         $this->actingAs(User::factory()->admin()->create());
         $this->prices([]);
@@ -184,7 +189,7 @@ class StripePriceSyncTest extends TestCase
         $plan->update(['stripe_monthly_price_id' => 'price_old', 'monthly_price' => 1000]);
         DB::table('plan_stripe_prices')->insert(['plan_id' => $plan->id, 'stripe_price_id' => 'price_old', 'interval' => 'month', 'currency' => 'usd', 'created_at' => now(), 'updated_at' => now()]);
         $user = User::factory()->create();
-        DB::table('subscriptions')->insert(['workspace_id' => $user->personalWorkspace()->sole()->id, 'type' => 'default', 'stripe_id' => 'sub_old', 'stripe_status' => 'active', 'stripe_price' => 'price_old', 'quantity' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $user->billingProfiles()->create(['legacy_workspace_id' => $user->personalWorkspace()->sole()->id])->subscriptions()->create(['type' => 'default', 'stripe_id' => 'sub_old', 'stripe_status' => 'active', 'stripe_price' => 'price_old']);
         $this->actingAs(User::factory()->admin()->create());
         $this->prices(['price_new' => $this->price('price_new')]);
         $this->post('/admin/plans/pro/prices/month', ['price_id' => 'price_new', 'expected_current_price_id' => 'price_old'])->assertSessionHasErrors();

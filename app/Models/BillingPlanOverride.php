@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $id
- * @property int $workspace_id
+ * @property int $billing_profile_id
  * @property int $plan_id
  * @property int|null $actor_user_id
  * @property string $source
@@ -21,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $revocation_reason
  */
 #[Fillable([
-    'workspace_id',
+    'billing_profile_id',
     'plan_id',
     'actor_user_id',
     'source',
@@ -32,8 +32,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'revoked_by_user_id',
     'revocation_reason',
 ])]
-class WorkspacePlanOverride extends Model
+class BillingPlanOverride extends Model
 {
+    protected $table = 'workspace_plan_overrides';
+
     /** @return array<string, string> */
     protected function casts(): array
     {
@@ -44,10 +46,10 @@ class WorkspacePlanOverride extends Model
         ];
     }
 
-    /** @return BelongsTo<Workspace, $this> */
-    public function workspace(): BelongsTo
+    /** @return BelongsTo<BillingProfile, $this> */
+    public function billingProfile(): BelongsTo
     {
-        return $this->belongsTo(Workspace::class);
+        return $this->belongsTo(BillingProfile::class);
     }
 
     /** @return BelongsTo<Plan, $this> */

@@ -5,10 +5,10 @@ namespace App\Services\Accounts;
 use App\Enums\PlatformRoleCode;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\PaymentCheckout;
 use App\Services\Platform\PlatformAuthorization;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Laravel\Cashier\Subscription;
 
 final class ScheduleAccountDeletion
 {
@@ -58,19 +58,11 @@ final class ScheduleAccountDeletion
             ]);
         }
 
-        $hasSubscription = Subscription::query()
-            ->whereIn('workspace_id', $ownedWorkspaceIds)
-            ->where(function ($query): void {
-                $query->whereIn('stripe_status', ['active', 'trialing', 'past_due'])
-                    ->orWhere(fn ($grace) => $grace
-                        ->whereNotNull('ends_at')
-                        ->where('ends_at', '>', now()));
-            })
-            ->exists();
+        $checkout = app(PaymentCheckout::class);
 
-        if ($hasSubscription) {
+        if ($checkout->hasSubscription($user) || $checkout->pending($user)->isNotEmpty()) {
             throw ValidationException::withMessages([
-                'subscription' => 'Manage or cancel the workspace Stripe subscription before deleting this account.',
+                'subscription' => 'Manage or cancel your account subscription or checkout before deleting this account.',
             ]);
         }
     }

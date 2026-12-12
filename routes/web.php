@@ -647,16 +647,16 @@ Route::middleware(['auth', 'verified', 'active-account'])->group(function (): vo
         Route::get('subscriptions', [AdminSubscriptionController::class, 'index'])
             ->middleware('platform:admin.billing.view')
             ->name('subscriptions.index');
-        Route::post('subscriptions/{workspace}/cancel', [AdminSubscriptionController::class, 'cancel'])
+        Route::post('subscriptions/accounts/{user}/cancel', [AdminSubscriptionController::class, 'cancel'])
             ->middleware('platform:admin.billing.manage')
             ->name('subscriptions.cancel');
-        Route::post('subscriptions/{workspace}/resume', [AdminSubscriptionController::class, 'resume'])
+        Route::post('subscriptions/accounts/{user}/resume', [AdminSubscriptionController::class, 'resume'])
             ->middleware('platform:admin.billing.manage')
             ->name('subscriptions.resume');
-        Route::post('subscriptions/{workspace}/overrides', [AdminSubscriptionController::class, 'storeOverride'])
+        Route::post('subscriptions/accounts/{user}/overrides', [AdminSubscriptionController::class, 'storeOverride'])
             ->middleware('platform:admin.billing.manage')
             ->name('subscriptions.overrides.store');
-        Route::patch('subscriptions/{workspace}/overrides/{override}/revoke', [AdminSubscriptionController::class, 'revokeOverride'])
+        Route::patch('subscriptions/accounts/{user}/overrides/{override}/revoke', [AdminSubscriptionController::class, 'revokeOverride'])
             ->middleware('platform:admin.billing.manage')
             ->name('subscriptions.overrides.revoke');
 

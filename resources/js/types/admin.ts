@@ -134,6 +134,7 @@ export type AdminTokenSummary = {
 
 export type AdminUserDetailProps = {
     account: AdminUserDetail;
+    accountPlan: AdminPlanSummary;
     security: {
         twoFactorEnabled: boolean;
         passkeyCount: number;

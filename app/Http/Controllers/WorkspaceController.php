@@ -56,7 +56,9 @@ class WorkspaceController
             ...($canManageMembers ? ['invitations' => $invitations] : []),
             'canManageMembers' => $canManageMembers,
             'canTransferOwnership' => $user->can('transferOwnership', $current) && $members->count() > 1,
-            'memberCapacity' => $usage->memberCapacityFor($current),
+            'memberCapacity' => (int) $current->owner_id === (int) $user->getKey()
+                ? $usage->memberCapacityFor($current)
+                : null,
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'invitationUrl' => $request->session()->get('invitationUrl'),

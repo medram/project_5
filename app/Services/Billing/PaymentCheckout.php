@@ -2,15 +2,21 @@
 
 namespace App\Services\Billing;
 
+use App\Models\BillingProfile;
 use App\Models\PaymentCheckoutAttempt;
 use App\Models\PayPalSubscription;
 use App\Models\Plan;
 use App\Models\PlanPayPalPrice;
-use App\Models\Workspace;
+use App\Models\User;
 use App\Services\Settings\PlatformSettings;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Cashier\Subscription;
 use Throwable;
 
 final class PaymentCheckout
@@ -20,31 +26,27 @@ final class PaymentCheckout
         private readonly PayPalPlanVerifier $paypalPlans,
         private readonly PayPalReadiness $paypalReadiness,
         private readonly StripeReadiness $stripeReadiness,
+        private readonly AccountBillingLock $lock,
     ) {}
 
-    public function hasSubscription(Workspace $workspace): bool
+    public function hasSubscription(User $owner): bool
     {
-        return $this->hasStripeSubscription($workspace)
-            || PayPalSubscription::query()->where('workspace_id', $workspace->id)
-                ->whereIn('status', ['ACTIVE', 'SUSPENDED', 'APPROVED', 'PAYMENT_FAILED'])->exists();
+        return $this->hasStripeSubscription($owner)
+            || PayPalSubscription::query()->whereIn('billing_profile_id', $this->profileIds($owner))
+                ->whereIn('status', ['APPROVAL_PENDING', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'PAYMENT_FAILED'])->exists();
     }
 
-    public function pending(Workspace $workspace): ?PaymentCheckoutAttempt
+    /** @return Collection<int, PaymentCheckoutAttempt> */
+    public function pending(User $owner): Collection
     {
-        $attempt = PaymentCheckoutAttempt::query()->where('workspace_id', $workspace->id)->first();
-        if ($attempt !== null && $attempt->provider === 'stripe' && $this->hasStripeSubscription($workspace)) {
-            $attempt->delete();
-
-            return null;
-        }
-
-        return $attempt;
+        return $this->unresolvedAttempts($owner)->orderBy('billing_profile_id')->orderByDesc('id')->get();
     }
 
-    public function startPayPal(Workspace $workspace, Plan $plan, PlanPayPalPrice $price, string $interval): string
+    public function startPayPal(User $owner, Plan $plan, PlanPayPalPrice $price, string $interval): string
     {
         try {
-            return DB::transaction(function () use ($workspace, $plan, $price, $interval): string {
+            return DB::transaction(function () use ($owner, $plan, $price, $interval): string {
+                $locked = $this->lockOwner($owner);
                 DB::table('platform_setting_sections')->where('section', 'subscriptions')->lockForUpdate()->first();
                 $settings = app(PlatformSettings::class);
                 $settings->applyRuntime();
@@ -52,7 +54,7 @@ final class PaymentCheckout
                     || ! $this->paypalReadiness->checkoutReady()) {
                     throw ValidationException::withMessages(['billing' => 'PayPal checkout is not configured.']);
                 }
-                $locked = Workspace::query()->lockForUpdate()->findOrFail($workspace->id);
+                $this->cleanupSatisfiedAttempts($locked);
                 $this->assertAvailable($locked);
                 $plan = Plan::query()->lockForUpdate()->findOrFail($plan->id);
                 $currentPrice = $this->paypalReadiness->price($plan, $interval);
@@ -69,9 +71,10 @@ final class PaymentCheckout
                     throw ValidationException::withMessages(['billing' => 'The PayPal price has changed. Please contact the platform administrator.']);
                 }
                 $this->assertPayPalWebhook();
+                $profile = BillingProfile::primaryFor($locked);
                 $reference = (string) Str::uuid();
                 $subscription = PayPalSubscription::query()->create([
-                    'workspace_id' => $locked->id,
+                    'billing_profile_id' => $profile->id,
                     'plan_paypal_price_id' => $price->id,
                     'custom_id' => $reference,
                     'status' => 'CREATING',
@@ -98,7 +101,7 @@ final class PaymentCheckout
                 }
                 $subscription->update(['paypal_subscription_id' => $id, 'status' => $result['status']]);
                 PaymentCheckoutAttempt::query()->create([
-                    'workspace_id' => $locked->id, 'plan_id' => $plan->id, 'provider' => 'paypal',
+                    'billing_profile_id' => $profile->id, 'plan_id' => $plan->id, 'provider' => 'paypal',
                     'interval' => $interval, 'reference' => $reference, 'provider_id' => $id, 'approval_url' => $url,
                 ]);
 
@@ -112,23 +115,27 @@ final class PaymentCheckout
     }
 
     /** @param array<string, mixed> $options */
-    public function startStripe(Workspace $workspace, Plan $plan, string $interval, string $priceId, array $options): string
+    public function startStripe(User $owner, Plan $plan, string $interval, string $priceId, array $options): string
     {
         try {
-            return DB::transaction(function () use ($workspace, $plan, $interval, $priceId, $options): string {
-                $locked = Workspace::query()->lockForUpdate()->findOrFail($workspace->id);
+            return DB::transaction(function () use ($owner, $plan, $interval, $priceId, $options): string {
+                $locked = $this->lockOwner($owner);
+                $this->cleanupSatisfiedAttempts($locked);
                 $this->assertAvailable($locked);
                 $plan = Plan::query()->lockForUpdate()->findOrFail($plan->id);
                 if ($this->stripeReadiness->priceId($plan, $interval) !== $priceId) {
                     throw ValidationException::withMessages(['billing' => 'This plan has changed. Refresh billing and choose it again.']);
                 }
-                $checkout = $locked->newSubscription('default', $priceId)->checkout($options);
+                $profile = BillingProfile::primaryFor($locked);
+                $options['client_reference_id'] = (string) $profile->getKey();
+                $options['subscription_data']['metadata']['billing_profile_id'] = (string) $profile->getKey();
+                $checkout = $profile->newSubscription('default', $priceId)->checkout($options);
                 $session = $checkout->asStripeCheckoutSession();
                 if (empty($session->id) || ! is_string($session->url) || $session->url === '') {
                     throw new \RuntimeException('Invalid Stripe checkout response.');
                 }
                 PaymentCheckoutAttempt::query()->create([
-                    'workspace_id' => $locked->id, 'plan_id' => $plan->id, 'provider' => 'stripe',
+                    'billing_profile_id' => $profile->id, 'plan_id' => $plan->id, 'provider' => 'stripe',
                     'interval' => $interval, 'reference' => (string) Str::uuid(),
                     'provider_id' => $session->id, 'approval_url' => $session->url,
                 ]);
@@ -142,17 +149,17 @@ final class PaymentCheckout
         }
     }
 
-    public function abandon(Workspace $workspace): void
+    public function abandon(User $owner, int $attemptId): void
     {
         try {
-            DB::transaction(function () use ($workspace): void {
-                $locked = Workspace::query()->lockForUpdate()->findOrFail($workspace->id);
-                $attempt = PaymentCheckoutAttempt::query()->where('workspace_id', $locked->id)->lockForUpdate()->first();
-                if ($attempt === null) {
-                    return;
-                }
+            DB::transaction(function () use ($owner, $attemptId): void {
+                $this->lock->users((int) $owner->getKey());
+                $locked = User::query()->lockForUpdate()->findOrFail($owner->getKey());
+                $attempt = PaymentCheckoutAttempt::query()->whereIn('billing_profile_id', $this->profileIds($locked))
+                    ->lockForUpdate()->findOrFail($attemptId);
+                $profile = $attempt->billingProfile()->firstOrFail();
                 if ($attempt->provider === 'stripe') {
-                    $sessions = $locked->stripe()->checkout->sessions;
+                    $sessions = $profile->stripe()->checkout->sessions;
                     $session = $sessions->retrieve($attempt->provider_id, []);
                     if ($session->status === 'complete') {
                         throw ValidationException::withMessages(['billing' => 'This checkout is complete. Wait for subscription confirmation before changing plans.']);
@@ -163,7 +170,7 @@ final class PaymentCheckout
                         throw new \RuntimeException('Unexpected Stripe checkout status.');
                     }
                 } elseif ($attempt->provider === 'paypal') {
-                    $subscription = PayPalSubscription::query()->where('workspace_id', $locked->id)
+                    $subscription = PayPalSubscription::query()->where('billing_profile_id', $profile->id)
                         ->where('custom_id', $attempt->reference)->lockForUpdate()->firstOrFail();
                     $remote = $this->paypal->subscription($attempt->provider_id);
                     if (($remote['id'] ?? null) !== $attempt->provider_id || ($remote['custom_id'] ?? null) !== $attempt->reference) {
@@ -184,6 +191,8 @@ final class PaymentCheckout
                 }
                 $attempt->delete();
             });
+        } catch (ModelNotFoundException $exception) {
+            throw $exception;
         } catch (ValidationException $exception) {
             throw $exception;
         } catch (Throwable) {
@@ -191,13 +200,13 @@ final class PaymentCheckout
         }
     }
 
-    private function assertAvailable(Workspace $workspace): void
+    private function assertAvailable(User $owner): void
     {
-        if ($this->hasSubscription($workspace)) {
-            throw ValidationException::withMessages(['subscription' => 'Cancel or manage the existing paid subscription before starting another checkout.']);
-        }
-        if (PaymentCheckoutAttempt::query()->where('workspace_id', $workspace->id)->exists()) {
+        if ($this->unresolvedAttempts($owner)->exists()) {
             throw ValidationException::withMessages(['billing' => 'Resume or cancel the checkout already in progress before starting another.']);
+        }
+        if ($this->hasSubscription($owner)) {
+            throw ValidationException::withMessages(['subscription' => 'Cancel or manage the existing paid subscription before starting another checkout.']);
         }
     }
 
@@ -228,12 +237,50 @@ final class PaymentCheckout
         }
     }
 
-    private function hasStripeSubscription(Workspace $workspace): bool
+    private function hasStripeSubscription(User $owner): bool
     {
-        return $workspace->subscriptions()->where(function ($query): void {
+        return Subscription::query()->whereIn('billing_profile_id', $this->profileIds($owner))->where(function ($query): void {
             $query->whereNotIn('stripe_status', ['canceled', 'incomplete_expired'])
                 ->orWhere(fn ($grace) => $grace->where('stripe_status', 'canceled')->where('ends_at', '>', now()));
         })->exists();
+    }
+
+    private function lockOwner(User $owner): User
+    {
+        $this->lock->users((int) $owner->getKey());
+        $locked = User::query()->lockForUpdate()->findOrFail($owner->getKey());
+        if ($locked->is_suspended || $locked->deletion_requested_at !== null) {
+            throw ValidationException::withMessages(['billing' => 'This account cannot start a checkout.']);
+        }
+
+        return $locked;
+    }
+
+    private function profileIds(User $owner): QueryBuilder
+    {
+        return DB::table('billing_profiles')->where('user_id', $owner->getKey())->select('id');
+    }
+
+    /** @return Builder<PaymentCheckoutAttempt> */
+    private function unresolvedAttempts(User $owner): Builder
+    {
+        return PaymentCheckoutAttempt::query()->whereIn('billing_profile_id', $this->profileIds($owner))
+            ->where(fn ($query) => $query->where('provider', '!=', 'stripe')
+                ->orWhereNotExists(fn (QueryBuilder $synced) => $this->matchingStripeSync($synced)));
+    }
+
+    private function cleanupSatisfiedAttempts(User $owner): void
+    {
+        PaymentCheckoutAttempt::query()->whereIn('billing_profile_id', $this->profileIds($owner))
+            ->where('provider', 'stripe')
+            ->whereExists(fn (QueryBuilder $synced) => $this->matchingStripeSync($synced))->delete();
+    }
+
+    private function matchingStripeSync(QueryBuilder $query): void
+    {
+        $query->selectRaw('1')->from('subscriptions as synced')
+            ->whereColumn('synced.billing_profile_id', 'payment_checkout_attempts.billing_profile_id')
+            ->whereColumn('synced.created_at', '>=', 'payment_checkout_attempts.created_at');
     }
 
     private function isPayPalUrl(string $url): bool

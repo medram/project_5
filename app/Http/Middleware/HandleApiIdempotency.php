@@ -6,6 +6,7 @@ use App\Http\Responses\ApiError;
 use App\Models\ApiIdempotencyKey;
 use App\Models\Workspace;
 use App\Models\WorkspaceApiToken;
+use App\Services\Billing\AccountBillingLock;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -44,7 +45,8 @@ class HandleApiIdempotency
         ];
 
         try {
-            return DB::transaction(function () use ($request, $next, $attributes, $requestHash): Response {
+            return DB::transaction(function () use ($request, $next, $attributes, $requestHash, $workspace): Response {
+                app(AccountBillingLock::class)->workspace($workspace);
                 $record = ApiIdempotencyKey::query()
                     ->where($attributes)
                     ->lockForUpdate()

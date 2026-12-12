@@ -114,7 +114,9 @@ class QrCampaignController extends Controller
 
         try {
             if ($becomingDirectTarget) {
-                $this->planLimits->create($workspace, PlanMetric::QrCampaigns, fn (Workspace $lockedWorkspace) => $persist());
+                $this->planLimits->create($workspace, PlanMetric::QrCampaigns, function (Workspace $lockedWorkspace) use ($qrCode, $attributes): void {
+                    $lockedWorkspace->qrCodes()->whereKey($qrCode->getKey())->lockForUpdate()->firstOrFail()->update($attributes);
+                });
             } else {
                 $persist();
             }

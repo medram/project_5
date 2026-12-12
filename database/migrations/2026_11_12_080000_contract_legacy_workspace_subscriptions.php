@@ -47,6 +47,9 @@ return new class extends Migration
                     continue;
                 }
 
+                $ownerId = DB::table('workspaces')->where('id', $row->workspace_id)->value('owner_id');
+                $hasAccountProfile = Schema::hasColumn('workspace_plan_overrides', 'billing_profile_id');
+
                 $hasCurrentOverride = DB::table('workspace_plan_overrides')
                     ->where('workspace_id', $row->workspace_id)
                     ->where('plan_id', $row->plan_id)
@@ -63,8 +66,18 @@ return new class extends Migration
                     continue;
                 }
 
+                $profileId = null;
+                if ($hasAccountProfile && $ownerId !== null) {
+                    $profileId = DB::table('billing_profiles')->where('legacy_workspace_id', $row->workspace_id)->value('id')
+                        ?? DB::table('billing_profiles')->insertGetId([
+                            'user_id' => $ownerId, 'is_primary' => null, 'legacy_workspace_id' => $row->workspace_id,
+                            'created_at' => $row->created_at ?? now(), 'updated_at' => $row->updated_at ?? now(),
+                        ]);
+                }
+
                 DB::table('workspace_plan_overrides')->insert([
                     'workspace_id' => $row->workspace_id,
+                    'billing_profile_id' => $profileId,
                     'plan_id' => $row->plan_id,
                     'actor_user_id' => null,
                     'source' => 'legacy_manual',
@@ -106,8 +119,17 @@ return new class extends Migration
             ->orderBy('id')
             ->chunk(200, function ($workspaces) use ($freePlanId, $now): void {
                 foreach ($workspaces as $workspace) {
+                    $profileIds = Schema::hasColumn('workspace_plan_overrides', 'billing_profile_id')
+                        ? DB::table('billing_profiles')->where('user_id', $workspace->owner_id)->pluck('id')->all()
+                        : [];
                     $override = DB::table('workspace_plan_overrides')
-                        ->where('workspace_id', $workspace->id)
+                        ->where(function ($query) use ($workspace, $profileIds): void {
+                            $query->where('workspace_id', $workspace->id);
+                            if ($profileIds !== []) {
+                                $query->orWhereIn('billing_profile_id', $profileIds);
+                            }
+                        })
+                        ->whereIn('plan_id', DB::table('plans')->where('code', '!=', 'free')->select('id'))
                         ->whereNull('revoked_at')
                         ->where(fn ($query) => $query
                             ->whereNull('starts_at')

@@ -18,6 +18,7 @@ class LegacySubscriptionContractionTest extends TestCase
     {
         $user = User::factory()->create();
         $workspace = $user->personalWorkspace()->firstOrFail();
+        $profile = $user->billingProfiles()->create(['legacy_workspace_id' => $workspace->id]);
         app(WorkspaceUsage::class)->assignPlan($workspace, Plan::query()->where('code', 'pro')->sole());
         $migration = require database_path('migrations/2026_11_12_080000_contract_legacy_workspace_subscriptions.php');
 
@@ -37,9 +38,8 @@ class LegacySubscriptionContractionTest extends TestCase
         $this->assertSame('pro', $effective['plan']->code);
         $this->assertSame('manual', $effective['source']);
         $this->assertDatabaseHas('workspace_plan_overrides', [
-            'workspace_id' => $workspace->id,
             'plan_id' => Plan::query()->where('code', 'pro')->value('id'),
-            'source' => 'manual',
+            'source' => 'legacy_manual',
         ]);
     }
 

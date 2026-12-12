@@ -30,10 +30,10 @@ class PayPalAdminBillingTest extends TestCase
 
         $response = $this->actingAs($admin)->get('/admin/subscriptions?q='.urlencode($user->email));
         $response->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('workspaces.data.0.provider.name', 'paypal')
-            ->where('workspaces.data.0.provider.status', 'ACTIVE')
-            ->where('workspaces.data.0.provider.amount', 1200)
-            ->where('workspaces.data.0.provider.canCancel', true));
+            ->where('accounts.data.0.providers.0.name', 'paypal')
+            ->where('accounts.data.0.providers.0.status', 'ACTIVE')
+            ->where('accounts.data.0.providers.0.amount', 1200)
+            ->where('accounts.data.0.providers.0.canCancel', true));
         $response->assertDontSee($subscription->paypal_subscription_id);
         $response->assertDontSee($subscription->custom_id);
     }
@@ -55,7 +55,7 @@ class PayPalAdminBillingTest extends TestCase
             ->assertOk()->assertInertia(fn (Assert $page) => $page->has('users.data', 0));
         $this->actingAs($admin)->get('/admin/users/'.$paid->id)
             ->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('workspaces.0.plan.code', 'pro')->where('workspaces.0.plan.subscriptionStatus', 'ACTIVE'));
+            ->where('accountPlan.code', 'pro')->where('accountPlan.subscriptionStatus', 'ACTIVE'));
     }
 
     public function test_zero_price_and_unpaid_active_subscriptions_filter_correctly(): void
@@ -83,12 +83,12 @@ class PayPalAdminBillingTest extends TestCase
         $admin = User::factory()->admin()->create();
         $user = User::factory()->create();
         $subscription = $this->subscription($user, 'PAYMENT_FAILED');
-        $url = '/admin/subscriptions/'.$user->personalWorkspace->id.'/cancel';
+        $url = '/admin/subscriptions/accounts/'.$user->id.'/cancel';
 
-        $this->actingAs($user)->post($url, ['provider' => 'paypal'])->assertForbidden();
-        $this->actingAs($admin)->post($url, ['provider' => 'paypal'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($user)->post($url, ['provider' => 'paypal', 'subscription_id' => $subscription->id])->assertForbidden();
+        $this->actingAs($admin)->post($url, ['provider' => 'paypal', 'subscription_id' => $subscription->id])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('CANCELLED', $subscription->fresh()->status);
-        $this->assertDatabaseHas('admin_audit_logs', ['action' => 'cancel_subscription', 'subject_id' => $user->personalWorkspace->id]);
+        $this->assertDatabaseHas('admin_audit_logs', ['action' => 'cancel_subscription', 'subject_id' => $user->id]);
         Http::assertSentCount(2);
     }
 
@@ -99,8 +99,10 @@ class PayPalAdminBillingTest extends TestCase
             'paypal_plan_id' => 'P-'.uniqid(), 'interval' => 'month', 'currency' => 'USD', 'unit_amount' => 1200, 'verified_at' => now(),
         ]);
 
-        return PayPalSubscription::query()->create([
-            'workspace_id' => $user->personalWorkspace->id, 'plan_paypal_price_id' => $price->id,
+        $profile = $user->billingProfiles()->create(['legacy_workspace_id' => 700 + $user->id]);
+
+        return $profile->paypalSubscriptions()->create([
+            'plan_paypal_price_id' => $price->id,
             'custom_id' => (string) Str::uuid(), 'paypal_subscription_id' => 'I-secret-'.uniqid(),
             'status' => $status, 'last_paid_at' => now(), 'next_billing_at' => now()->addMonth(),
         ]);

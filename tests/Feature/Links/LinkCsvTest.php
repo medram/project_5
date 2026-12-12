@@ -346,7 +346,7 @@ class LinkCsvTest extends TestCase
                 ->where('summary.created', 0)
                 ->where('summary.failed', 1)
                 ->where('results.0.status', 'error')
-                ->where('results.0.errors.0', 'The current workspace plan allows 25 Short links.'));
+                ->where('results.0.errors.0', 'The account plan allows 25 Short links across its workspaces.'));
 
         $this->assertDatabaseCount('links', 25);
         $this->assertDatabaseMissing('links', ['slug' => 'quota-overflow']);

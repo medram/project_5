@@ -16,7 +16,6 @@ type Props = {
     status: 'success' | 'cancelled';
     checkoutProvider: 'stripe' | 'paypal';
     processing: boolean;
-    sessionReturned: boolean;
     effectivePlan: BillingPlan;
     effectiveSource: string;
     provider: {
@@ -29,12 +28,16 @@ export default function CheckoutResult({
     status,
     checkoutProvider,
     processing,
-    sessionReturned,
     effectivePlan,
     effectiveSource,
     provider,
 }: Props) {
     const active = status === 'success' && !processing && effectiveSource === checkoutProvider;
+    const heading = status === 'cancelled'
+        ? 'Checkout cancelled'
+        : processing
+          ? 'Payment confirmation pending'
+          : 'Current account plan';
     const providerName = checkoutProvider === 'paypal' ? 'PayPal' : 'Stripe';
 
     return (
@@ -67,18 +70,14 @@ export default function CheckoutResult({
                                     aria-hidden="true"
                                 />
                             )}
-                            {status === 'cancelled'
-                                ? 'Checkout cancelled'
-                                : active
-                                  ? 'Subscription active'
-                                  : 'Subscription confirmation pending'}
+                            {heading}
                         </CardTitle>
                         <CardDescription>
                             {status === 'cancelled'
                                 ? 'Checkout was cancelled. Check your billing page for the current subscription status.'
-                                : active
-                                  ? `${providerName} confirmed the subscription and the workspace entitlement is active.`
-                                  : `LinkPilot is waiting for verified ${providerName} subscription confirmation. Approval or a return URL alone does not grant a plan.`}
+                                : processing
+                                  ? `LinkPilot is waiting for verified ${providerName} subscription confirmation. Approval or a return URL alone does not grant a plan.`
+                                  : `This is your account's current plan. The ${providerName} checkout may still be confirmed later.`}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3 text-sm">
@@ -118,11 +117,10 @@ export default function CheckoutResult({
                                 </span>
                             </div>
                         )}
-                        {sessionReturned && processing && (
+                        {processing && (
                             <p className="text-muted-foreground">
-                                You returned from checkout. Refresh after the
-                                subscription is confirmed if activation is still
-                                pending.
+                                Refresh after the subscription is confirmed if
+                                activation is still pending.
                             </p>
                         )}
                     </CardContent>

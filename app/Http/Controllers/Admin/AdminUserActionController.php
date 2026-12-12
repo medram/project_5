@@ -3,20 +3,19 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Concerns\ProfileValidationRules;
-use App\Enums\PlatformRoleCode;
 use App\Enums\PlatformPermission;
-use App\Models\PlatformRole;
+use App\Enums\PlatformRoleCode;
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
+use App\Models\PlatformRole;
 use App\Models\User;
 use App\Services\Accounts\RestoreAccount;
 use App\Services\Accounts\ScheduleAccountDeletion;
-use App\Services\Billing\WorkspaceUsage;
+use App\Services\Billing\BillingPlanOverrides;
 use App\Services\Platform\AdminAccountMutation;
 use App\Services\Platform\AdminAudit;
 use App\Services\Platform\PlatformAuthorization;
 use App\Services\Platform\PlatformRoleAssignments;
-use App\Services\Workspaces\CreatesPersonalWorkspace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,8 +31,7 @@ class AdminUserActionController extends Controller
         private readonly AdminAudit $audit,
         private readonly PlatformAuthorization $authorization,
         private readonly PlatformRoleAssignments $roleAssignments,
-        private readonly WorkspaceUsage $usage,
-        private readonly CreatesPersonalWorkspace $personalWorkspaces,
+        private readonly BillingPlanOverrides $overrides,
     ) {}
 
     public function updateSuspension(Request $request, User $user): RedirectResponse
@@ -308,14 +306,12 @@ class AdminUserActionController extends Controller
             ->where('code', $validated['plan'])
             ->where('is_active', true)
             ->sole();
-        $workspace = $this->personalWorkspaces->for($user);
-
         $this->mutations->run(
             $this->actor($request),
             $user,
             PlatformPermission::AdminBillingManage,
-            function (User $actor, User $account) use ($plan, $workspace): void {
-                $this->usage->assignPlan($workspace, $plan);
+            function (User $actor, User $account) use ($plan): void {
+                $this->overrides->assign($account, $plan, $actor, 'manual', 'Manual plan assignment.');
 
                 $this->audit->record(
                     $actor,
@@ -323,7 +319,7 @@ class AdminUserActionController extends Controller
                     'assign_plan',
                     $account,
                     null,
-                    ['plan' => $plan->code, 'workspace_id' => $workspace->id],
+                    ['plan' => $plan->code],
                 );
             },
         );

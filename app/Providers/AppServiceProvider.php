@@ -3,8 +3,8 @@
 namespace App\Providers;
 
 use App\Enums\PlatformPermission;
+use App\Models\BillingProfile;
 use App\Models\User;
-use App\Models\Workspace;
 use App\Models\WorkspaceApiToken;
 use App\Services\Logging\OperationLogger;
 use App\Services\Platform\PlatformAuthorization;
@@ -48,7 +48,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Cashier::useCustomerModel(Workspace::class);
+        Cashier::useCustomerModel(BillingProfile::class);
         Queue::before(fn () => app(PlatformSettings::class)->applyRuntime());
         Event::listen(CommandStarting::class, function (): void {
             app(PlatformSettings::class)->applyRuntime();

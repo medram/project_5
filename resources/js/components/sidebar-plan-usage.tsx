@@ -15,13 +15,13 @@ import type { WorkspaceRole, WorkspaceUsageMetric } from '@/types/workspaces';
 type SidebarPlanUsageProps = {
     plan: string;
     role: WorkspaceRole;
-    usage: Record<string, WorkspaceUsageMetric>;
+    usage: Record<string, WorkspaceUsageMetric> | null;
     onBillingClick?: () => void;
 };
 
 type PlanUsagePanelProps = {
     role: WorkspaceRole;
-    usage: Record<string, WorkspaceUsageMetric>;
+    usage: Record<string, WorkspaceUsageMetric> | null;
     onBillingClick?: () => void;
 };
 
@@ -33,22 +33,27 @@ export function PlanUsagePanel({
     return (
         <>
             <div className="flex flex-col gap-1 border-b pb-3">
-                <h2 className="text-sm font-semibold">Usage</h2>
+                <h2 className="text-sm font-semibold">
+                    {usage ? 'Usage across your workspaces' : 'Plan details'}
+                </h2>
                 <p className="text-xs text-muted-foreground">
-                    Downgrades keep existing resources; only new over-limit
-                    writes are blocked.
+                    {usage
+                        ? 'Downgrades keep existing resources; only new over-limit writes are blocked.'
+                        : "This workspace uses its owner's plan. Only the owner can view shared usage and manage billing."}
                 </p>
             </div>
-            <div className="grid grid-cols-1 gap-x-4 gap-y-1 py-2 sm:grid-cols-2">
-                {usageOrder.map(({ key, noun }) => (
-                    <UsageRow
-                        key={key}
-                        metric={usage[key]}
-                        noun={noun}
-                        metricKey={key}
-                    />
-                ))}
-            </div>
+            {usage && (
+                <div className="grid grid-cols-1 gap-x-4 gap-y-1 py-2 sm:grid-cols-2">
+                    {usageOrder.map(({ key, noun }) => (
+                        <UsageRow
+                            key={key}
+                            metric={usage[key]}
+                            noun={noun}
+                            metricKey={key}
+                        />
+                    ))}
+                </div>
+            )}
             <div className="border-t pt-3">
                 <Button
                     asChild

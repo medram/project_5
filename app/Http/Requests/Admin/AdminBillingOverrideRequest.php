@@ -2,11 +2,11 @@
 
 namespace App\Http\Requests\Admin;
 
-use App\Services\Billing\WorkspacePlanOverrides;
+use App\Services\Billing\BillingPlanOverrides;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class AdminWorkspaceOverrideRequest extends FormRequest
+class AdminBillingOverrideRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -24,7 +24,7 @@ class AdminWorkspaceOverrideRequest extends FormRequest
                 'string',
                 Rule::exists('plans', 'code')->where('is_active', true),
             ],
-            'source' => ['required', Rule::in(WorkspacePlanOverrides::SOURCES)],
+            'source' => ['required', Rule::in(BillingPlanOverrides::SOURCES)],
             'reason' => ['required', 'string', 'max:500'],
             'expires_at' => ['nullable', 'date', 'after_or_equal:today'],
         ];

@@ -22,12 +22,18 @@ class NotificationVisibility
             ->whereIn('role', ['owner', 'admin'])
             ->pluck('workspace_id');
 
-        return $user->notifications()->where(function ($query) use ($workspaceIds): void {
+        return $user->notifications()->where(function ($query) use ($workspaceIds, $user): void {
             $query->where(function ($query): void {
                 $query->where('data->category', 'admin')
                     ->whereNull('data->workspace_id')
                     ->whereNull('data->target_type')
                     ->whereNull('data->target_id');
+            });
+            $query->orWhere(function ($query) use ($user): void {
+                $query->where('data->category', 'billing')
+                    ->whereNull('data->workspace_id')
+                    ->where('data->target_type', 'account')
+                    ->where('data->target_id', $user->getKey());
             });
 
             if ($workspaceIds->isNotEmpty()) {
@@ -50,6 +56,12 @@ class NotificationVisibility
         $workspaceId = (int) ($data['workspace_id'] ?? 0);
         $targetId = (int) ($data['target_id'] ?? 0);
         $targetType = $data['target_type'] ?? null;
+
+        if ($category === 'billing' && $targetType === 'account') {
+            return ! isset($data['workspace_id']) && $targetId === (int) $user->getKey()
+                && (int) $notification->notifiable_id === (int) $user->getKey()
+                && $notification->notifiable_type === $user->getMorphClass();
+        }
 
         if ($workspaceId < 1 || $targetId < 1) {
             return false;
@@ -105,6 +117,7 @@ class NotificationVisibility
             'createdAt' => $notification->created_at?->toIso8601String(),
             'readAt' => $notification->read_at?->toIso8601String(),
             'href' => ($notification->data['category'] ?? null) === 'admin'
+                || ($notification->data['target_type'] ?? null) === 'account'
                 ? route('notifications.index')
                 : route('account-settings.workspaces'),
         ];

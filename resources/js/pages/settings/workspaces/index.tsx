@@ -322,23 +322,35 @@ export default function WorkspaceSettings({
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2 text-base">
                             <Users className="size-4" />
-                            Member capacity
+                            {isOwner
+                                ? 'Member capacity across your workspaces'
+                                : 'Workspace members'}
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <p className="font-medium">
-                            {memberCapacity.members} members
-                            {memberCapacity.limit === null
-                                ? ' · Unlimited plan capacity'
-                                : ` of ${memberCapacity.limit}`}
-                        </p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {memberCapacity.pending} pending invitations ·{' '}
-                            {memberCapacity.available === null
-                                ? 'No member limit'
-                                : `${memberCapacity.available} available`}{' '}
-                            · {memberCapacity.plan} plan
-                        </p>
+                        {memberCapacity ? (
+                            <>
+                                <p className="font-medium">
+                                    {memberCapacity.members} members
+                                    {memberCapacity.limit === null
+                                        ? ' · Unlimited plan capacity'
+                                        : ` of ${memberCapacity.limit}`}
+                                </p>
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                    {memberCapacity.pending} pending
+                                    invitations ·{' '}
+                                    {memberCapacity.available === null
+                                        ? 'No member limit'
+                                        : `${memberCapacity.available} available`}{' '}
+                                    · {memberCapacity.plan} plan
+                                </p>
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {members.length} members · Invitations use the
+                                workspace owner's shared member allowance.
+                            </p>
+                        )}
                     </CardContent>
                 </Card>
                 {canManageMembers && (
@@ -413,10 +425,7 @@ export default function WorkspaceSettings({
                                 <Button
                                     className="min-h-11"
                                     type="submit"
-                                    disabled={
-                                        invite.processing ||
-                                        memberCapacity.available === 0
-                                    }
+                                    disabled={invite.processing}
                                 >
                                     {invite.processing
                                         ? 'Sending…'
@@ -429,9 +438,7 @@ export default function WorkspaceSettings({
                                     {planError ||
                                         invite.errors.role ||
                                         invite.errors.email ||
-                                        (memberCapacity.available === 0
-                                            ? 'Member capacity is full. Change your plan or remove a member before inviting.'
-                                            : '')}
+                                        ''}
                                 </p>
                             </form>
                         </CardContent>

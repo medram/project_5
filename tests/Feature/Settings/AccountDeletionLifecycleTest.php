@@ -148,23 +148,37 @@ class AccountDeletionLifecycleTest extends TestCase
         }
 
         $subscriber = User::factory()->create();
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $subscriber->personalWorkspace()->sole()->id,
+        $profile = $subscriber->billingProfiles()->create(['legacy_workspace_id' => 801]);
+        $profile->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_scheduled_guard',
             'stripe_status' => 'past_due',
             'stripe_price' => 'price_pro',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
         try {
             app(ScheduleAccountDeletion::class)->schedule($subscriber);
             $this->fail('Expected an unpaid non-ended subscription to be blocked.');
         } catch (ValidationException $exception) {
+            $this->assertSame('Manage or cancel your account subscription or checkout before deleting this account.', $exception->errors()['subscription'][0]);
+        }
+
+        $pending = User::factory()->create();
+        $pendingProfile = $pending->billingProfiles()->create(['legacy_workspace_id' => 802]);
+        $pendingProfile->checkoutAttempt()->create([
+            'plan_id' => DB::table('plans')->where('code', 'pro')->value('id'),
+            'provider' => 'paypal', 'interval' => 'month',
+            'reference' => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'provider_id' => 'I-deletion-pending',
+            'approval_url' => 'https://www.paypal.com/pending',
+        ]);
+
+        try {
+            app(ScheduleAccountDeletion::class)->schedule($pending);
+            $this->fail('Expected a pending checkout to block deletion.');
+        } catch (ValidationException $exception) {
             $this->assertArrayHasKey('subscription', $exception->errors());
         }
+        $this->assertNotNull($pending->fresh());
 
         $admin = User::factory()->admin()->create();
 

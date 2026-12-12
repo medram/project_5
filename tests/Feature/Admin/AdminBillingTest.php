@@ -3,13 +3,12 @@
 namespace Tests\Feature\Admin;
 
 use App\Enums\PlanMetric;
+use App\Models\BillingPlanOverride;
 use App\Models\Plan;
 use App\Models\User;
-use App\Models\WorkspacePlanOverride;
 use App\Services\Billing\StripeReadiness;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -41,7 +40,7 @@ class AdminBillingTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('admin/subscriptions/index')
-                ->has('workspaces.data')
+                ->has('accounts.data')
                 ->has('plans')
                 ->has('sources')
                 ->has('readiness'));
@@ -131,10 +130,10 @@ class AdminBillingTest extends TestCase
     public function test_override_creation_requires_reason_and_active_plan_and_is_idempotent(): void
     {
         $administrator = User::factory()->admin()->create();
-        $workspace = $administrator->personalWorkspace()->firstOrFail();
+        $account = User::factory()->create();
 
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/overrides", [
+            ->post("/admin/subscriptions/accounts/{$account->id}/overrides", [
                 'plan' => 'pro',
                 'source' => 'support_grant',
                 'reason' => 'Temporary support grant.',
@@ -145,11 +144,11 @@ class AdminBillingTest extends TestCase
         $this->assertDatabaseCount('workspace_plan_overrides', 1);
         $this->assertDatabaseHas('admin_audit_logs', [
             'action' => 'assign_override',
-            'subject_id' => $workspace->id,
+            'subject_id' => $account->id,
         ]);
 
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/overrides", [
+            ->post("/admin/subscriptions/accounts/{$account->id}/overrides", [
                 'plan' => 'pro',
                 'source' => 'support_grant',
                 'reason' => 'Temporary support grant.',
@@ -161,7 +160,7 @@ class AdminBillingTest extends TestCase
         $this->assertDatabaseCount('admin_audit_logs', 1);
 
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/overrides", [
+            ->post("/admin/subscriptions/accounts/{$account->id}/overrides", [
                 'plan' => 'not-a-plan',
                 'source' => 'support_grant',
                 'reason' => 'Invalid plan.',
@@ -172,11 +171,11 @@ class AdminBillingTest extends TestCase
     public function test_override_expiry_falls_through_to_cashier_then_free_and_can_be_revoked(): void
     {
         $administrator = User::factory()->admin()->create();
-        $workspace = $administrator->personalWorkspace()->firstOrFail();
+        $account = User::factory()->create();
 
         $this->travelTo(CarbonImmutable::parse('2026-11-12 12:00:00', 'UTC'));
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/overrides", [
+            ->post("/admin/subscriptions/accounts/{$account->id}/overrides", [
                 'plan' => 'pro',
                 'source' => 'support_grant',
                 'reason' => 'Expiring support grant.',
@@ -188,20 +187,22 @@ class AdminBillingTest extends TestCase
         $this->get('/admin/subscriptions')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('workspaces.data.0.effectivePlan.code', 'pro')
-                ->where('workspaces.data.0.effectivePlan.source', 'support_grant'));
+                ->where('accounts.data', fn ($rows) => collect($rows)->contains(fn (array $row): bool => $row['account']['id'] === $account->id
+                    && $row['effectivePlan']['code'] === 'pro'
+                    && $row['effectivePlan']['source'] === 'support_grant')));
 
         $this->travel(3)->days();
         $this->get('/admin/subscriptions')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('workspaces.data.0.effectivePlan.code', 'free')
-                ->where('workspaces.data.0.effectivePlan.source', 'free')
-                ->where('workspaces.data.0.overrides', []));
+                ->where('accounts.data', fn ($rows) => collect($rows)->contains(fn (array $row): bool => $row['account']['id'] === $account->id
+                    && $row['effectivePlan']['code'] === 'free'
+                    && $row['effectivePlan']['source'] === 'free'
+                    && $row['overrides'] === [])));
 
-        $override = WorkspacePlanOverride::query()->sole();
+        $override = BillingPlanOverride::query()->sole();
         $this->actingAs($administrator)
-            ->patch("/admin/subscriptions/{$workspace->id}/overrides/{$override->id}/revoke", [
+            ->patch("/admin/subscriptions/accounts/{$account->id}/overrides/{$override->id}/revoke", [
                 'reason' => 'Cleanup after expiry.',
             ])
             ->assertRedirect();
@@ -209,23 +210,19 @@ class AdminBillingTest extends TestCase
         $this->assertNotNull($override->refresh()->revoked_at);
         $this->assertDatabaseHas('admin_audit_logs', [
             'action' => 'revoke_override',
-            'subject_id' => $workspace->id,
+            'subject_id' => $account->id,
         ]);
     }
 
     public function test_subscription_index_shows_metadata_without_payment_data_or_secrets(): void
     {
         $administrator = User::factory()->admin()->create();
-        $workspace = $administrator->personalWorkspace()->firstOrFail();
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $workspace->id,
+        $profile = $administrator->billingProfiles()->create(['legacy_workspace_id' => 601]);
+        $profile->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_hidden_payment_identifier',
             'stripe_status' => 'active',
             'stripe_price' => 'price_hidden_mapping',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
         $this->withoutVite();
@@ -233,10 +230,10 @@ class AdminBillingTest extends TestCase
             ->get('/admin/subscriptions')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('workspaces.data.0.provider.status', 'active')
-                ->where('workspaces.data.0.provider.configured', false)
-                ->missing('workspaces.data.0.customer')
-                ->missing('workspaces.data.0.stripe_id'));
+                ->where('accounts.data.0.providers.0.status', 'active')
+                ->where('accounts.data.0.providers.0.configured', false)
+                ->missing('accounts.data.0.customer')
+                ->missing('accounts.data.0.stripe_id'));
 
         $response->assertDontSee('sub_hidden_payment_identifier');
         $response->assertDontSee('sk_test_');
@@ -245,31 +242,27 @@ class AdminBillingTest extends TestCase
     public function test_provider_actions_are_disabled_without_stripe_configuration(): void
     {
         $administrator = User::factory()->admin()->create();
-        $workspace = $administrator->personalWorkspace()->firstOrFail();
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $workspace->id,
+        $profile = $administrator->billingProfiles()->create(['legacy_workspace_id' => 602]);
+        $subscription = $profile->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_missing_provider',
             'stripe_status' => 'active',
             'stripe_price' => 'price_missing_provider',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
         $this->assertFalse(app(StripeReadiness::class)->configured());
 
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/cancel")
+            ->post("/admin/subscriptions/accounts/{$administrator->id}/cancel", ['provider' => 'stripe', 'subscription_id' => $subscription->id])
             ->assertRedirect()
             ->assertSessionHasErrors('provider');
         $this->actingAs($administrator)
-            ->post("/admin/subscriptions/{$workspace->id}/resume")
+            ->post("/admin/subscriptions/accounts/{$administrator->id}/resume", ['provider' => 'stripe', 'subscription_id' => $subscription->id])
             ->assertRedirect()
             ->assertSessionHasErrors('provider');
 
         $this->assertDatabaseHas('subscriptions', [
-            'workspace_id' => $workspace->id,
+            'id' => $subscription->id,
             'stripe_status' => 'active',
             'ends_at' => null,
         ]);
@@ -278,11 +271,10 @@ class AdminBillingTest extends TestCase
     public function test_override_revoke_is_scoped_to_the_workspace(): void
     {
         $administrator = User::factory()->admin()->create();
-        $workspace = $administrator->personalWorkspace()->firstOrFail();
-        $other = User::factory()->create()->personalWorkspace()->firstOrFail();
+        $other = User::factory()->create();
+        $profile = $other->billingProfiles()->create(['legacy_workspace_id' => 604]);
         $plan = Plan::query()->where('code', 'pro')->sole();
-        $override = WorkspacePlanOverride::query()->create([
-            'workspace_id' => $other->id,
+        $override = $profile->planOverrides()->create([
             'plan_id' => $plan->id,
             'actor_user_id' => $administrator->id,
             'source' => 'support_grant',
@@ -291,8 +283,8 @@ class AdminBillingTest extends TestCase
         ]);
 
         $this->actingAs($administrator)
-            ->patch("/admin/subscriptions/{$workspace->id}/overrides/{$override->id}/revoke", [
-                'reason' => 'Wrong workspace.',
+            ->patch("/admin/subscriptions/accounts/{$administrator->id}/overrides/{$override->id}/revoke", [
+                'reason' => 'Wrong account.',
             ])
             ->assertNotFound();
 

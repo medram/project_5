@@ -42,7 +42,7 @@ class BillingSurfaceTest extends TestCase
                 ->component('billing/index', false)
                 ->where('effectivePlan.code', 'free')
                 ->where('effectiveSource', 'free')
-                ->where('providerSubscription', null)
+                ->where('providerSubscriptions', [])
                 ->where('billing.checkoutReady', false)
                 ->where('billing.portalReady', false)
                 ->where('billing.missing.0', 'STRIPE_KEY'));
@@ -50,6 +50,12 @@ class BillingSurfaceTest extends TestCase
         $this->actingAs($user)
             ->from('/account-settings/billing')
             ->get('/billing/portal')
+            ->assertRedirect('/account-settings/billing')
+            ->assertSessionHasErrors('profile_id');
+        $profile = $user->billingProfiles()->create(['legacy_workspace_id' => 902]);
+        $this->actingAs($user)
+            ->from('/account-settings/billing')
+            ->get('/billing/portal?profile_id='.$profile->id)
             ->assertRedirect('/account-settings/billing')
             ->assertSessionHasErrors('billing');
 
@@ -162,15 +168,11 @@ class BillingSurfaceTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $workspace->id,
+        $user->billingProfiles()->create(['legacy_workspace_id' => 901])->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_billing_surface',
             'stripe_status' => 'active',
             'stripe_price' => 'price_pro_month',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
         $this->actingAs($user)
@@ -180,15 +182,15 @@ class BillingSurfaceTest extends TestCase
                 ->component('billing/index', false)
                 ->where('effectivePlan.code', 'pro')
                 ->where('effectiveSource', 'stripe')
-                ->where('providerSubscription.status', 'active')
-                ->where('providerSubscription.interval', 'month')
-                ->where('providerSubscription.baseAmount', 3499)
-                ->where('providerSubscription.currency', 'usd')
+                ->where('providerSubscriptions.0.status', 'active')
+                ->where('providerSubscriptions.0.interval', 'month')
+                ->where('providerSubscriptions.0.baseAmount', 3499)
+                ->where('providerSubscriptions.0.currency', 'usd')
                 ->where('billing.portalReady', true)
                 ->where('billing.checkoutReady', true)
-                ->missing('providerSubscription.stripe_id')
-                ->missing('providerSubscription.customer')
-                ->missing('providerSubscription.invoice'));
+                ->missing('providerSubscriptions.0.stripe_id')
+                ->missing('providerSubscriptions.0.customer')
+                ->missing('providerSubscriptions.0.invoice'));
 
         $this->actingAs($user)
             ->patch('/account-settings/billing/plan', ['plan' => 'free'])

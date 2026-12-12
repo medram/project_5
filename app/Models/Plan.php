@@ -75,10 +75,10 @@ class Plan extends Model
         ];
     }
 
-    /** @return HasMany<WorkspacePlanOverride, $this> */
+    /** @return HasMany<BillingPlanOverride, $this> */
     public function overrides(): HasMany
     {
-        return $this->hasMany(WorkspacePlanOverride::class);
+        return $this->hasMany(BillingPlanOverride::class);
     }
 
     /** @return HasMany<PlanStripePrice, $this> */

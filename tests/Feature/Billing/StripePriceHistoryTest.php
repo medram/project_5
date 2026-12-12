@@ -29,9 +29,9 @@ class StripePriceHistoryTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('effectivePlan.code', 'pro')
                 ->where('effectiveSource', 'stripe')
-                ->where('providerSubscription.interval', 'month')
-                ->where('providerSubscription.baseAmount', 3499)
-                ->where('providerSubscription.currency', 'usd'));
+                ->where('providerSubscriptions.0.interval', 'month')
+                ->where('providerSubscriptions.0.baseAmount', 3499)
+                ->where('providerSubscriptions.0.currency', 'usd'));
     }
 
     public function test_unverified_history_keeps_entitlement_but_has_no_provider_amount(): void
@@ -46,9 +46,9 @@ class StripePriceHistoryTest extends TestCase
         $this->actingAs($user)->get('/account-settings/billing')->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('effectivePlan.code', 'pro')
-                ->where('providerSubscription.interval', 'year')
-                ->where('providerSubscription.baseAmount', null)
-                ->where('providerSubscription.currency', null));
+                ->where('providerSubscriptions.0.interval', 'year')
+                ->where('providerSubscriptions.0.baseAmount', null)
+                ->where('providerSubscriptions.0.currency', null));
     }
 
     public function test_insights_only_count_verified_matching_currency_historical_amounts(): void
@@ -113,11 +113,12 @@ class StripePriceHistoryTest extends TestCase
 
     private function subscription(int $workspaceId, string $suffix, ?string $price, ?string $itemPrice = null): void
     {
-        $id = DB::table('subscriptions')->insertGetId([
-            'workspace_id' => $workspaceId, 'type' => 'default', 'stripe_id' => 'sub_'.$suffix,
-            'stripe_status' => 'active', 'stripe_price' => $price, 'quantity' => 1,
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $owner = User::query()->findOrFail(DB::table('workspaces')->where('id', $workspaceId)->value('owner_id'));
+        $profile = $owner->billingProfiles()->firstOrCreate(['legacy_workspace_id' => $workspaceId]);
+        $id = $profile->subscriptions()->create([
+            'type' => 'default', 'stripe_id' => 'sub_'.$suffix,
+            'stripe_status' => 'active', 'stripe_price' => $price,
+        ])->id;
         if ($itemPrice !== null) {
             DB::table('subscription_items')->insert([
                 'subscription_id' => $id, 'stripe_id' => 'si_'.$suffix, 'stripe_product' => 'prod_test',

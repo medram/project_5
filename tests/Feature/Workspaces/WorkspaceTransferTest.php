@@ -108,11 +108,78 @@ class WorkspaceTransferTest extends TestCase
         ]);
     }
 
+    public function test_transfer_to_a_recipient_without_resource_capacity_changes_nothing(): void
+    {
+        $owner = User::factory()->create();
+        $newOwner = User::factory()->create();
+        $workspace = $this->teamWorkspace($owner);
+        $workspace->members()->attach($newOwner->id, ['role' => 'member']);
+        $recipientWorkspace = $newOwner->personalWorkspace()->sole();
+        for ($index = 1; $index <= 25; $index++) {
+            DB::table('links')->insert([
+                'workspace_id' => $recipientWorkspace->id, 'user_id' => $newOwner->id, 'slug' => "recipient-{$index}",
+                'destination_url' => 'https://example.test/recipient', 'is_active' => true,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('links')->insert([
+            'workspace_id' => $workspace->id, 'user_id' => $owner->id, 'slug' => 'transfer-heavy',
+            'destination_url' => 'https://example.test/heavy', 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $linkId = (int) DB::table('links')->where('slug', 'transfer-heavy')->value('id');
+
+        $this->actingAs($owner)
+            ->post("/workspaces/{$workspace->id}/transfer", [
+                'password' => 'password',
+                'user_id' => $newOwner->id,
+            ])
+            ->assertSessionHasErrors('user_id');
+
+        $this->assertSame($owner->id, $workspace->fresh()->owner_id);
+        $this->assertDatabaseHas('workspace_user', ['workspace_id' => $workspace->id, 'user_id' => $owner->id, 'role' => 'owner']);
+        $this->assertDatabaseHas('workspace_user', ['workspace_id' => $workspace->id, 'user_id' => $newOwner->id, 'role' => 'member']);
+        $this->assertSame($workspace->id, DB::table('links')->where('id', $linkId)->value('workspace_id'));
+        $this->assertDatabaseMissing('workspace_audits', ['workspace_id' => $workspace->id, 'action' => 'ownership.transferred']);
+    }
+
+    public function test_transfer_to_an_eligible_paid_recipient_preserves_ids_and_billing_anchors(): void
+    {
+        $owner = User::factory()->create();
+        $newOwner = User::factory()->create();
+        $workspace = $this->teamWorkspace($owner);
+        $workspace->members()->attach($newOwner->id, ['role' => 'member']);
+        $profile = $owner->billingProfiles()->create(['legacy_workspace_id' => 901, 'stripe_id' => 'cus_transfer_anchor']);
+        $profile->subscriptions()->create([
+            'type' => 'default', 'stripe_id' => 'sub_transfer_anchor', 'stripe_status' => 'active', 'stripe_price' => 'price_transfer',
+        ]);
+        app(WorkspaceUsage::class)->assignPlan($newOwner->personalWorkspace()->sole(), Plan::query()->where('code', 'business')->sole());
+        DB::table('links')->insert([
+            'workspace_id' => $workspace->id, 'user_id' => $owner->id, 'slug' => 'transfer-preserved',
+            'destination_url' => 'https://example.test/preserved', 'is_active' => true,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $linkId = (int) DB::table('links')->where('slug', 'transfer-preserved')->value('id');
+
+        $this->actingAs($owner)
+            ->post("/workspaces/{$workspace->id}/transfer", [
+                'password' => 'password',
+                'user_id' => $newOwner->id,
+            ])
+            ->assertRedirect('/account-settings/workspaces');
+
+        $this->assertSame($newOwner->id, $workspace->fresh()->owner_id);
+        $this->assertSame($workspace->id, DB::table('links')->where('id', $linkId)->value('workspace_id'));
+        $this->assertSame('cus_transfer_anchor', DB::table('billing_profiles')->where('id', $profile->id)->value('stripe_id'));
+        $this->assertSame($owner->id, DB::table('billing_profiles')->where('id', $profile->id)->value('user_id'));
+        $this->assertSame('sub_transfer_anchor', DB::table('subscriptions')->where('billing_profile_id', $profile->id)->value('stripe_id'));
+    }
+
     private function teamWorkspace(User $owner): Workspace
     {
         $workspaceId = DB::table('workspaces')->insertGetId([
             'name' => 'Transfer Team',
-            'slug' => 'transfer-team-'.$owner->id,
+            'slug' => 'transfer-team-'.$owner->id.'-'.DB::table('workspaces')->count(),
             'personal_owner_user_id' => null,
             'owner_id' => $owner->id,
             'created_at' => now(),

@@ -4,53 +4,52 @@ namespace App\Http\Controllers\Billing;
 
 use App\Http\Controllers\Controller;
 use App\Models\PayPalSubscription;
+use App\Services\Billing\EffectiveAccountPlan;
+use App\Services\Billing\PaymentCheckout;
 use App\Services\Billing\PlanCatalogPresenter;
-use App\Services\Billing\WorkspaceUsage;
-use App\Services\Workspaces\WorkspaceContext;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class CheckoutResultController extends Controller
 {
     public function __construct(
-        private readonly WorkspaceUsage $usage,
+        private readonly EffectiveAccountPlan $effectivePlan,
+        private readonly PaymentCheckout $checkout,
         private readonly PlanCatalogPresenter $plans,
     ) {}
 
-    public function success(Request $request, WorkspaceContext $context): Response
+    public function success(Request $request): Response
     {
-        return $this->result($request, $context, 'stripe', false);
+        return $this->result($request, 'stripe', false);
     }
 
-    public function cancel(Request $request, WorkspaceContext $context): Response
+    public function cancel(Request $request): Response
     {
-        return $this->result($request, $context, 'stripe', true);
+        return $this->result($request, 'stripe', true);
     }
 
-    public function paypalSuccess(Request $request, WorkspaceContext $context): Response
+    public function paypalSuccess(Request $request): Response
     {
-        return $this->result($request, $context, 'paypal', false);
+        return $this->result($request, 'paypal', false);
     }
 
-    public function paypalCancelled(Request $request, WorkspaceContext $context): Response
+    public function paypalCancelled(Request $request): Response
     {
-        return $this->result($request, $context, 'paypal', true);
+        return $this->result($request, 'paypal', true);
     }
 
-    private function result(Request $request, WorkspaceContext $context, string $provider, bool $cancelled): Response
+    private function result(Request $request, string $provider, bool $cancelled): Response
     {
-        $workspace = $context->currentFor($request->user());
-        Gate::authorize('viewBilling', $workspace);
-        $effective = $this->usage->effectivePlanFor($workspace);
+        $owner = $request->user();
+        $effective = $this->effectivePlan->for($owner);
         $subscription = $effective['source'] === $provider ? $effective['subscription'] : null;
 
         return Inertia::render('billing/checkout-result', [
             'status' => $cancelled ? 'cancelled' : 'success',
             'checkoutProvider' => $provider,
-            'processing' => ! $cancelled && $effective['source'] !== $provider,
-            'sessionReturned' => $request->filled('session_id') || $request->filled('subscription_id') || $request->filled('token'),
+            'processing' => ! $cancelled && ($effective['source'] !== $provider
+                || $this->checkout->pending($owner)->contains(fn ($attempt): bool => $attempt->provider === $provider)),
             'effectivePlan' => $this->plans->data($effective['plan']),
             'effectiveSource' => $effective['source'],
             'provider' => $subscription === null ? null : [

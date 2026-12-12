@@ -11,7 +11,10 @@ use Illuminate\Validation\ValidationException;
 
 class EnforcesPlanLimits
 {
-    public function __construct(private readonly WorkspaceUsage $usage) {}
+    public function __construct(
+        private readonly WorkspaceUsage $usage,
+        private readonly AccountBillingLock $lock,
+    ) {}
 
     /**
      * @template T
@@ -28,14 +31,13 @@ class EnforcesPlanLimits
         }
 
         return DB::transaction(function () use ($workspace, $metric, $creator, $bytes): mixed {
-            $lockedWorkspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->getKey());
-            /** @var Workspace $lockedWorkspace */
+            $lockedWorkspace = $this->lock->workspace($workspace);
             $usage = $this->usage->metricFor($lockedWorkspace, $metric);
             $reservation = $metric->isByteMetric() ? $bytes : 1;
 
             if ($usage['limit'] !== null && $usage['limit'] < $usage['used'] + $reservation) {
                 throw ValidationException::withMessages([
-                    'plan' => "The current workspace plan allows {$usage['limit']} {$usage['label']}.",
+                    'plan' => "The account plan allows {$usage['limit']} {$usage['label']} across its workspaces.",
                 ]);
             }
 

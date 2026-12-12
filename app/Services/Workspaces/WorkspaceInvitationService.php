@@ -7,6 +7,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceAudit;
 use App\Models\WorkspaceInvitation;
 use App\Notifications\WorkspaceInvitationNotification;
+use App\Services\Billing\AccountBillingLock;
 use App\Services\Billing\WorkspaceUsage;
 use App\Services\Notifications\WorkspaceNotificationService;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,10 @@ use Illuminate\Validation\ValidationException;
 
 class WorkspaceInvitationService
 {
-    public function __construct(private readonly WorkspaceUsage $usage) {}
+    public function __construct(
+        private readonly WorkspaceUsage $usage,
+        private readonly AccountBillingLock $lock,
+    ) {}
 
     /** @return array{invitation: WorkspaceInvitation, token: string} */
     public function issue(User $actor, Workspace $workspace, string $email, string $role): array
@@ -42,7 +46,7 @@ class WorkspaceInvitationService
     public function revoke(User $actor, Workspace $workspace, WorkspaceInvitation $invitation): void
     {
         DB::transaction(function () use ($actor, $workspace, $invitation): void {
-            $lockedWorkspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->getKey());
+            $lockedWorkspace = $this->lock->workspace($workspace);
             Gate::authorize('manageMembers', $lockedWorkspace);
             $lockedInvitation = $lockedWorkspace->invitations()
                 ->whereKey($invitation->getKey())
@@ -118,7 +122,7 @@ class WorkspaceInvitationService
         $workspaceId = WorkspaceInvitation::query()->whereKey($invitationId)->value('workspace_id');
         $accepted = false;
         $workspace = DB::transaction(function () use ($user, $tokenHash, $invitationId, $workspaceId, &$accepted): Workspace {
-            $workspace = Workspace::query()->lockForUpdate()->findOrFail($workspaceId);
+            $workspace = $this->lock->workspace(Workspace::query()->findOrFail($workspaceId), (int) $user->getKey());
             $invitation = WorkspaceInvitation::query()
                 ->whereKey($invitationId)
                 ->where('token_hash', $tokenHash)
@@ -151,7 +155,7 @@ class WorkspaceInvitationService
 
             if ($capacity['limit'] !== null && $capacity['members'] >= $capacity['limit']) {
                 throw ValidationException::withMessages([
-                    'plan' => "The {$capacity['plan']} plan has reached its workspace member limit.",
+                    'plan' => "The {$capacity['plan']} plan has reached its member limit.",
                 ]);
             }
 
@@ -164,13 +168,13 @@ class WorkspaceInvitationService
                 'invitation_id' => $invitation->getKey(),
                 'role' => $invitation->role,
             ]);
-            app(WorkspaceContext::class)->activate($user, $workspace);
             $accepted = true;
 
             return $workspace;
         }, attempts: 3);
 
         if ($accepted) {
+            app(WorkspaceContext::class)->activate($user, $workspace);
             app(WorkspaceNotificationService::class)->notifyManagers(
                 $workspace,
                 'invitations',
@@ -196,7 +200,7 @@ class WorkspaceInvitationService
         $token = Str::random(64);
 
         $invitation = DB::transaction(function () use ($actor, $workspace, $email, $role, $invitationId, $token): WorkspaceInvitation {
-            $lockedWorkspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->getKey());
+            $lockedWorkspace = $this->lock->workspace($workspace);
             Gate::authorize('manageMembers', $lockedWorkspace);
             $actorRole = DB::table('workspace_user')
                 ->where('workspace_id', $lockedWorkspace->getKey())
@@ -247,7 +251,7 @@ class WorkspaceInvitationService
                 : null;
 
             if ($createsCapacity) {
-                $this->usage->assertCanReserveInvitation($lockedWorkspace);
+                $this->usage->assertCanReserveInvitation($lockedWorkspace, $email);
             }
 
             $existing ??= new WorkspaceInvitation;

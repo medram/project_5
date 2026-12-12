@@ -17,7 +17,7 @@ export type WorkspaceUsageMetric = {
 export type WorkspaceContext = {
     current: WorkspaceMembership & {
         plan: string;
-        usage: Record<string, WorkspaceUsageMetric>;
+        usage: Record<string, WorkspaceUsageMetric> | null;
     };
     memberships: WorkspaceMembership[];
 };
@@ -51,7 +51,7 @@ export type WorkspaceSettingsProps = {
         members: number;
         pending: number;
         available: number | null;
-    };
+    } | null;
     flash?: { success?: string; invitationUrl?: string };
 };
 

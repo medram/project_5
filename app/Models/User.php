@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PlatformPermission;
 use App\Enums\PlatformRoleCode;
+use App\Services\Platform\PlatformAuthorization;
 use App\Services\Workspaces\CreatesPersonalWorkspace;
 use Database\Factories\UserFactory;
 use DateTimeInterface;
@@ -89,6 +90,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->belongsToMany(Workspace::class, 'workspace_user')->withPivot('role')->withTimestamps();
     }
 
+    /** @return HasMany<Workspace, $this> */
+    public function ownedWorkspaces(): HasMany
+    {
+        return $this->hasMany(Workspace::class, 'owner_id');
+    }
+
+    /** @return HasMany<BillingProfile, $this> */
+    public function billingProfiles(): HasMany
+    {
+        return $this->hasMany(BillingProfile::class);
+    }
+
     /**
      * @return BelongsToMany<PlatformRole, $this>
      */
@@ -115,7 +128,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
         $permissions = [];
 
-        foreach (app(\App\Services\Platform\PlatformAuthorization::class)->roles($this) as $role) {
+        foreach (app(PlatformAuthorization::class)->roles($this) as $role) {
             foreach ($role->permissions() as $permission) {
                 $permissions[$permission->value] = $permission;
             }

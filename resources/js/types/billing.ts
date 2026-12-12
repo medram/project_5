@@ -40,8 +40,12 @@ export type UsageMetric = {
 };
 
 export type ProviderSubscription = {
+    id: number;
+    profileId: number;
     provider: 'stripe' | 'paypal';
     canCancel: boolean;
+    canRefresh: boolean;
+    isEffective: boolean;
     status: string;
     price: string | null;
     interval: string | null;
@@ -64,10 +68,12 @@ export type BillingReadiness = {
     checkoutReady: boolean;
     paypalReady: boolean;
     hasProviderSubscription: boolean;
-    pendingCheckout: {
+    pendingCheckouts: Array<{
+        id: number;
         provider: 'stripe' | 'paypal';
         resumeUrl: string | null;
-    } | null;
+        paypalSubscriptionId: number | null;
+    }>;
     portalReady: boolean;
     missing: string[];
     promotionCodes: boolean;
@@ -75,11 +81,11 @@ export type BillingReadiness = {
 
 export type BillingPageProps = {
     effectivePlan: BillingPlan;
-    effectiveSource: string;
+    effectiveSource: string | null;
     override: BillingOverride | null;
-    providerSubscription: ProviderSubscription | null;
+    providerSubscriptions: ProviderSubscription[];
     canManageBilling: boolean;
     plans: BillingPlan[];
-    usage: Record<keyof PlanLimits, UsageMetric>;
+    usage: Record<keyof PlanLimits, UsageMetric> | null;
     billing: BillingReadiness;
 };

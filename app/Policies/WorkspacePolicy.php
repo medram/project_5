@@ -40,7 +40,8 @@ class WorkspacePolicy
 
     public function manageBilling(User $user, Workspace $workspace): bool
     {
-        return $this->roleFor($user, $workspace) === 'owner';
+        return (int) $workspace->owner_id === (int) $user->getKey()
+            && $this->roleFor($user, $workspace) === 'owner';
     }
 
     public function viewBilling(User $user, Workspace $workspace): bool

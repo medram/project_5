@@ -3,12 +3,10 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\AnalyticsEvent;
-use App\Models\Click;
 use App\Models\Link;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
-use App\Models\WorkspacePlanOverride;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -91,20 +89,17 @@ class AdminInsightsTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $workspace->id,
+        $providerProfile = User::query()->findOrFail($workspace->owner_id)->billingProfiles()->create(['legacy_workspace_id' => $workspace->id]);
+        $providerProfile->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_provider_test',
             'stripe_status' => 'active',
             'stripe_price' => 'price_pro_monthly_test',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
-        $overrideWorkspace = User::factory()->create()->personalWorkspace()->firstOrFail();
-        WorkspacePlanOverride::query()->create([
-            'workspace_id' => $overrideWorkspace->id,
+        $overrideUser = User::factory()->create();
+        $overrideProfile = $overrideUser->billingProfiles()->create(['legacy_workspace_id' => 902]);
+        $overrideProfile->planOverrides()->create([
             'plan_id' => $pro->id,
             'actor_user_id' => $administrator->id,
             'source' => 'admin_override',
@@ -135,20 +130,19 @@ class AdminInsightsTest extends TestCase
     public function test_provider_revenue_includes_paid_paypal_subscriptions_but_not_unpaid_approvals(): void
     {
         $admin = User::factory()->admin()->create();
-        $paid = User::factory()->create()->personalWorkspace()->sole();
-        $unpaid = User::factory()->create()->personalWorkspace()->sole();
+        $paid = User::factory()->create();
+        $unpaid = User::factory()->create();
         $plan = Plan::query()->where('code', 'pro')->sole();
         $price = DB::table('plan_paypal_prices')->insertGetId([
             'plan_id' => $plan->id, 'paypal_plan_id' => 'P-ANNUAL', 'interval' => 'year',
             'currency' => 'usd', 'unit_amount' => 34800, 'verified_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        foreach ([[$paid, now()], [$unpaid, null]] as [$workspace, $paidAt]) {
-            DB::table('paypal_subscriptions')->insert([
-                'workspace_id' => $workspace->id, 'plan_paypal_price_id' => $price,
-                'custom_id' => (string) Str::uuid(), 'paypal_subscription_id' => 'I-'.$workspace->id,
+        foreach ([[$paid, now()], [$unpaid, null]] as [$account, $paidAt]) {
+            $account->billingProfiles()->create(['legacy_workspace_id' => 910 + $account->id])->paypalSubscriptions()->create([
+                'plan_paypal_price_id' => $price,
+                'custom_id' => (string) Str::uuid(), 'paypal_subscription_id' => 'I-'.$account->id,
                 'status' => 'ACTIVE', 'last_paid_at' => $paidAt, 'next_billing_at' => now()->addMonth(),
-                'created_at' => now(), 'updated_at' => now(),
             ]);
         }
 

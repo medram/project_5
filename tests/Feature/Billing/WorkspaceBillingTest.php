@@ -164,7 +164,8 @@ class WorkspaceBillingTest extends TestCase
                 ->assertOk()
                 ->assertInertia(fn (Assert $page) => $page
                     ->where('effectivePlan.code', 'pro')
-                    ->where('effectiveSource', 'manual')
+                    ->where('effectiveSource', null)
+                    ->where('usage', null)
                     ->where('canManageBilling', false),
                 );
 

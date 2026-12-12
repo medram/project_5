@@ -103,10 +103,10 @@ class PayPalSettingsTest extends TestCase
             'currency' => 'usd', 'unit_amount' => 3499, 'verified_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        DB::table('paypal_subscriptions')->insert([
-            'workspace_id' => $admin->personalWorkspace()->sole()->id, 'plan_paypal_price_id' => $priceId,
+        $admin->billingProfiles()->create(['legacy_workspace_id' => $admin->personalWorkspace()->sole()->id])->paypalSubscriptions()->create([
+            'plan_paypal_price_id' => $priceId,
             'custom_id' => (string) Str::uuid(), 'paypal_subscription_id' => 'I-EXISTING',
-            'status' => 'ACTIVE', 'last_paid_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            'status' => 'ACTIVE', 'last_paid_at' => now(),
         ]);
 
         $this->actingAs($admin)->patch('/admin/settings/payment-gateways', [

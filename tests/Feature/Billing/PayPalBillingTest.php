@@ -60,11 +60,11 @@ class PayPalBillingTest extends TestCase
         $signature = 'SUCCESS';
         $this->postJson('/paypal/webhook', $event, $this->webhookHeaders())->assertNoContent();
         $this->assertSame('pro', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
-        $this->assertDatabaseMissing('payment_checkout_attempts', ['workspace_id' => $workspace->id]);
+        $this->assertDatabaseCount('payment_checkout_attempts', 0);
         $this->get('/account-settings/billing')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('effectiveSource', 'paypal')
-            ->where('providerSubscription.provider', 'paypal')
-            ->where('providerSubscription.baseAmount', 3499)
+            ->where('providerSubscriptions.0.provider', 'paypal')
+            ->where('providerSubscriptions.0.baseAmount', 3499)
             ->where('billing.hasProviderSubscription', true));
 
         // A delayed cancellation event must not undo PayPal's current ACTIVE state.
@@ -86,7 +86,8 @@ class PayPalBillingTest extends TestCase
         $this->postJson('/paypal/webhook', $event, $this->webhookHeaders())->assertNoContent();
         $this->assertSame('pro', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
 
-        $this->post('/billing/paypal/cancel')->assertRedirect('/account-settings/billing');
+        $subscriptionId = (int) DB::table('paypal_subscriptions')->value('id');
+        $this->post('/billing/paypal/cancel', ['subscription_id' => $subscriptionId])->assertRedirect('/account-settings/billing');
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
         $this->postJson('/paypal/webhook', $event, $this->webhookHeaders())->assertNoContent();
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
@@ -117,7 +118,7 @@ class PayPalBillingTest extends TestCase
         $event['event_type'] = 'BILLING.SUBSCRIPTION.PAYMENT.FAILED';
         $this->postJson('/paypal/webhook', $event, $this->webhookHeaders())->assertNoContent();
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
-        $this->assertDatabaseHas('paypal_subscriptions', ['workspace_id' => $workspace->id, 'status' => 'PAYMENT_FAILED']);
+        $this->assertDatabaseHas('paypal_subscriptions', ['status' => 'PAYMENT_FAILED']);
 
         $remote['billing_info']['failed_payments_count'] = 0;
         $this->postJson('/paypal/webhook', ['id' => 'WH-3', 'event_type' => 'PAYMENT.SALE.COMPLETED', 'resource' => ['billing_agreement_id' => 'I-EXAMPLE']], $this->webhookHeaders())->assertNoContent();
@@ -155,9 +156,10 @@ class PayPalBillingTest extends TestCase
         $this->from('/account-settings/billing')->post('/billing/paypal/checkout/pro/month')
             ->assertSessionHasErrors('billing');
         $this->patch('/account-settings/billing/plan', ['plan' => 'free'])->assertSessionHasErrors('subscription');
-        $this->post('/billing/checkout/abandon')->assertRedirect('/account-settings/billing');
-        $this->assertDatabaseMissing('payment_checkout_attempts', ['workspace_id' => $workspace->id]);
-        $this->assertDatabaseHas('paypal_subscriptions', ['workspace_id' => $workspace->id, 'status' => 'CANCELLED']);
+        $attemptId = (int) DB::table('payment_checkout_attempts')->value('id');
+        $this->post('/billing/checkout/abandon', ['attempt_id' => $attemptId])->assertRedirect('/account-settings/billing');
+        $this->assertDatabaseCount('payment_checkout_attempts', 0);
+        $this->assertDatabaseHas('paypal_subscriptions', ['status' => 'CANCELLED']);
     }
 
     public function test_owner_can_refresh_pending_subscription_from_paypal_if_webhook_is_delayed(): void
@@ -171,9 +173,10 @@ class PayPalBillingTest extends TestCase
         $this->actingAs($user)->post('/billing/paypal/checkout/pro/month')->assertRedirect();
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
 
-        $this->post('/billing/paypal/refresh')->assertRedirect('/account-settings/billing');
+        $subscriptionId = (int) DB::table('paypal_subscriptions')->value('id');
+        $this->post('/billing/paypal/refresh', ['subscription_id' => $subscriptionId])->assertRedirect('/account-settings/billing');
         $this->assertSame('pro', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
-        $this->assertDatabaseMissing('payment_checkout_attempts', ['workspace_id' => $workspace->id]);
+        $this->assertDatabaseCount('payment_checkout_attempts', 0);
     }
 
     public function test_checkout_rejects_a_paypal_plan_whose_provider_price_changed(): void
@@ -213,7 +216,7 @@ class PayPalBillingTest extends TestCase
         DB::table('users')->where('id', $member->id)->update(['current_workspace_id' => $workspace->id]);
 
         $this->actingAs($member->fresh())->post('/billing/paypal/checkout/pro/month')->assertForbidden();
-        $this->post('/billing/paypal/cancel')->assertForbidden();
+        $this->post('/billing/paypal/cancel', ['subscription_id' => 1])->assertForbidden();
         $this->post('/billing/checkout/abandon')->assertForbidden();
     }
 

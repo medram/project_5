@@ -31,7 +31,6 @@ class CustomPlanManagementTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $owner = User::factory()->create();
-        $workspace = $owner->currentWorkspace;
         $payload = $this->payload();
 
         $this->actingAs($admin)->post('/admin/plans', $payload)->assertRedirect()->assertSessionHasNoErrors();
@@ -41,7 +40,7 @@ class CustomPlanManagementTest extends TestCase
         $this->assertSame(3, $plan->qr_campaign_limit);
         $this->assertDatabaseHas('admin_audit_logs', ['action' => 'create_plan', 'subject_id' => $plan->id]);
 
-        $this->post("/admin/subscriptions/{$workspace->id}/overrides", [
+        $this->post("/admin/subscriptions/accounts/{$owner->id}/overrides", [
             'plan' => 'creator', 'source' => 'support_grant', 'reason' => 'Test allocation',
         ])->assertSessionHasNoErrors();
         $this->actingAs($owner);
@@ -52,15 +51,15 @@ class CustomPlanManagementTest extends TestCase
         $this->from('/dashboard/qr-codes')->post('/dashboard/qr-codes', [
             'destination_url' => 'https://example.com/4',
         ])->assertSessionHasErrors('plan');
-        $this->assertSame(3, $workspace->qrCodes()->count());
+        $this->assertSame(3, $owner->personalWorkspace()->sole()->qrCodes()->count());
 
         $payload['limits']['qr_campaigns'] = 4;
         $this->actingAs($admin)->patch('/admin/plans/creator', $payload)->assertSessionHasNoErrors();
-        $this->assertSame(3, $workspace->qrCodes()->count());
+        $this->assertSame(3, $owner->personalWorkspace()->sole()->qrCodes()->count());
         $this->actingAs($owner)->post('/dashboard/qr-codes', [
             'destination_url' => 'https://example.com/4',
         ])->assertSessionHasNoErrors();
-        $this->assertSame(4, $workspace->qrCodes()->count());
+        $this->assertSame(4, $owner->personalWorkspace()->sole()->qrCodes()->count());
     }
 
     public function test_free_plan_cannot_be_deactivated_or_receive_prices_through_metadata(): void
@@ -122,10 +121,9 @@ class CustomPlanManagementTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $owner = User::factory()->create();
-        $workspace = $owner->currentWorkspace;
 
         $this->actingAs($admin)->post('/admin/plans', $this->payload())->assertSessionHasNoErrors();
-        $this->actingAs($admin)->post("/admin/subscriptions/{$workspace->id}/overrides", [
+        $this->actingAs($admin)->post("/admin/subscriptions/accounts/{$owner->id}/overrides", [
             'plan' => 'creator',
             'source' => 'support_grant',
             'reason' => 'Keep this history',
@@ -155,16 +153,12 @@ class CustomPlanManagementTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        $subscriptionId = DB::table('subscriptions')->insertGetId([
-            'workspace_id' => $workspace->id,
+        $subscriptionId = $admin->billingProfiles()->create(['legacy_workspace_id' => $workspace->id])->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_custom_delete_test',
             'stripe_status' => 'active',
             'stripe_price' => 'price_custom_delete_test',
-            'quantity' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        ])->id;
         DB::table('subscription_items')->insert([
             'subscription_id' => $subscriptionId,
             'stripe_id' => 'si_custom_delete_test',

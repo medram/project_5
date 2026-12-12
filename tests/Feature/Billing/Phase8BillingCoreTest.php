@@ -10,9 +10,9 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceApiToken;
-use App\Services\Billing\EffectiveWorkspacePlan;
+use App\Services\Billing\BillingPlanOverrides;
+use App\Services\Billing\EffectiveAccountPlan;
 use App\Services\Billing\EnforcesPlanLimits;
-use App\Services\Billing\WorkspacePlanOverrides;
 use App\Services\Billing\WorkspaceUsage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -39,31 +39,31 @@ class Phase8BillingCoreTest extends TestCase
 
         $this->assertSame('pro', app(WorkspaceUsage::class)->planFor($workspace)->code);
 
-        $override = app(WorkspacePlanOverrides::class)->assign(
-            $workspace,
+        $override = app(BillingPlanOverrides::class)->assign(
+            $user,
             $business,
             $user,
             'support_grant',
             'Enterprise pilot.',
         );
 
-        $resolved = app(EffectiveWorkspacePlan::class)->for($workspace);
+        $resolved = app(EffectiveAccountPlan::class)->for($user);
         $this->assertSame('business', $resolved['plan']->code);
         $this->assertSame('support_grant', $resolved['source']);
         $this->assertSame($override->id, $resolved['override']->id);
 
-        app(WorkspacePlanOverrides::class)->revoke($override, $user, 'Pilot ended.');
-        $resolved = app(EffectiveWorkspacePlan::class)->for($workspace);
+        app(BillingPlanOverrides::class)->revoke($override, $user, 'Pilot ended.');
+        $resolved = app(EffectiveAccountPlan::class)->for($user);
         $this->assertSame('pro', $resolved['plan']->code);
         $this->assertSame('stripe', $resolved['source']);
 
-        DB::table('subscriptions')->where('workspace_id', $workspace->id)->update([
+        DB::table('subscriptions')->whereIn('billing_profile_id', $user->billingProfiles()->select('id'))->update([
             'stripe_status' => 'canceled',
             'ends_at' => now()->addDays(3),
         ]);
         $this->assertSame('pro', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
 
-        DB::table('subscriptions')->where('workspace_id', $workspace->id)->update([
+        DB::table('subscriptions')->whereIn('billing_profile_id', $user->billingProfiles()->select('id'))->update([
             'ends_at' => now()->subMinute(),
         ]);
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace->fresh())->code);
@@ -75,8 +75,8 @@ class Phase8BillingCoreTest extends TestCase
         $workspace = $user->personalWorkspace()->sole();
         $pro = Plan::query()->where('code', 'pro')->sole();
 
-        app(WorkspacePlanOverrides::class)->assign(
-            $workspace,
+        app(BillingPlanOverrides::class)->assign(
+            $user,
             $pro,
             $user,
             'support_grant',
@@ -104,12 +104,12 @@ class Phase8BillingCoreTest extends TestCase
         $this->subscribe($workspace, 'price_unmapped', status: 'trialing');
 
         $this->assertSame('free', app(WorkspaceUsage::class)->planFor($workspace)->code);
-        $health = BillingHealthRecord::query()->where('workspace_id', $workspace->id)->sole();
+        $health = BillingHealthRecord::query()->whereNotNull('billing_profile_id')->sole();
         $this->assertSame('unmapped_stripe_price', $health->type);
         $this->assertSame('price_unmapped', $health->stripe_price);
         $this->assertNull($health->resolved_at);
 
-        DB::table('subscriptions')->where('workspace_id', $workspace->id)->update([
+        DB::table('subscriptions')->whereIn('billing_profile_id', $user->billingProfiles()->select('id'))->update([
             'stripe_price' => 'price_pro_year',
         ]);
 
@@ -155,7 +155,7 @@ class Phase8BillingCoreTest extends TestCase
         $this->assertSame('stored', $result);
         $this->assertSame(950, ContentMedia::withTrashed()->where('workspace_id', $workspace->id)->sum('byte_size'));
 
-        app(WorkspacePlanOverrides::class)->assign($workspace, Plan::query()->where('code', 'free')->sole(), $user, 'support_grant', 'Force free.');
+        app(BillingPlanOverrides::class)->assign($user, Plan::query()->where('code', 'free')->sole(), $user, 'support_grant', 'Force free.');
         $this->assertDatabaseHas('content_media', ['id' => $media->id]);
         $this->assertSame(950, app(WorkspaceUsage::class)->metricFor($workspace, PlanMetric::StorageBytes)['used']);
     }
@@ -225,17 +225,15 @@ class Phase8BillingCoreTest extends TestCase
 
     private function subscribe(Workspace $workspace, string $price, string $status = 'active', mixed $endsAt = null): void
     {
-        DB::table('subscriptions')->insert([
-            'workspace_id' => $workspace->id,
+        $owner = $workspace->owner()->firstOrFail();
+        $profile = $owner->billingProfiles()->firstOrCreate(['legacy_workspace_id' => $workspace->id]);
+        $profile->subscriptions()->create([
             'type' => 'default',
             'stripe_id' => 'sub_'.str()->random(20),
             'stripe_status' => $status,
             'stripe_price' => $price,
-            'quantity' => 1,
             'trial_ends_at' => $status === 'trialing' ? now()->addDays(7) : null,
             'ends_at' => $endsAt,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
     }
 

@@ -5,9 +5,9 @@ namespace App\Http\Middleware;
 use App\Models\Workspace;
 use App\Services\Accounts\GoogleConnection;
 use App\Services\Billing\WorkspaceUsage;
+use App\Services\Localization\TranslationRepository;
 use App\Services\Notifications\NotificationVisibility;
 use App\Services\Platform\PlatformAuthorization;
-use App\Services\Localization\TranslationRepository;
 use App\Services\Settings\PlatformSettings;
 use App\Services\Workspaces\WorkspaceContext;
 use Illuminate\Http\Request;
@@ -93,7 +93,9 @@ class HandleInertiaRequests extends Middleware
                 $current = Workspace::query()->findOrFail($workspace['current']['id']);
                 $usage = app(WorkspaceUsage::class);
                 $workspace['current']['plan'] = $usage->planFor($current)->name;
-                $workspace['current']['usage'] = $usage->for($current);
+                $workspace['current']['usage'] = (int) $current->owner_id === (int) $user->getKey()
+                    ? $usage->for($current)
+                    : null;
 
                 return $workspace;
             },

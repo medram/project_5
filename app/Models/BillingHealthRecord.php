@@ -9,13 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $id
- * @property int $workspace_id
+ * @property int $billing_profile_id
  * @property string $type
  * @property string|null $stripe_price
  * @property array<string, mixed>|null $details
  * @property CarbonInterface|null $resolved_at
  */
-#[Fillable(['workspace_id', 'type', 'stripe_price', 'details', 'resolved_at'])]
+#[Fillable(['billing_profile_id', 'type', 'stripe_price', 'details', 'resolved_at'])]
 class BillingHealthRecord extends Model
 {
     /** @return array<string, string> */
@@ -27,9 +27,9 @@ class BillingHealthRecord extends Model
         ];
     }
 
-    /** @return BelongsTo<Workspace, $this> */
-    public function workspace(): BelongsTo
+    /** @return BelongsTo<BillingProfile, $this> */
+    public function billingProfile(): BelongsTo
     {
-        return $this->belongsTo(Workspace::class);
+        return $this->belongsTo(BillingProfile::class);
     }
 }

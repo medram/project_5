@@ -71,25 +71,69 @@ class WorkspaceUsageTest extends TestCase
         $this->assertTrue($capacity['overLimit']);
         $this->assertDatabaseHas('workspace_user', ['workspace_id' => $workspace->id, 'user_id' => $member->id]);
         $this->expectException(ValidationException::class);
-        app(WorkspaceUsage::class)->assertCanReserveInvitation($workspace->fresh());
+        app(WorkspaceUsage::class)->assertCanReserveInvitation($workspace->fresh(), 'new-member@example.test');
     }
 
-    public function test_resource_usage_counts_only_the_requested_workspace(): void
+    public function test_resource_usage_is_pooled_across_owned_workspaces_but_not_other_accounts(): void
     {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();
         $workspace = $owner->personalWorkspace()->firstOrFail();
+        $sibling = $this->teamWorkspace($owner, 'free');
         $otherWorkspace = $otherOwner->personalWorkspace()->firstOrFail();
 
         $this->insertLinks($workspace, $owner, 1, 'current');
+        $this->insertLinks($sibling, $owner, 2, 'sibling');
         $this->insertLinks($otherWorkspace, $otherOwner, 2, 'other');
 
         $this->assertSame([
             'label' => 'Short links',
-            'used' => 1,
+            'used' => 3,
             'limit' => 25,
             'overLimit' => false,
         ], app(WorkspaceUsage::class)->metricFor($workspace, PlanMetric::Links));
+        $this->assertSame(3, app(WorkspaceUsage::class)->metricFor($sibling, PlanMetric::Links)['used']);
+        $this->assertSame(2, app(WorkspaceUsage::class)->metricFor($otherWorkspace, PlanMetric::Links)['used']);
+    }
+
+    public function test_pooled_last_slot_allows_the_sibling_but_blocks_the_next_write(): void
+    {
+        $owner = User::factory()->create();
+        $workspace = $owner->personalWorkspace()->firstOrFail();
+        $sibling = $this->teamWorkspace($owner, 'free');
+        $this->insertLinks($workspace, $owner, 24, 'first');
+        $this->insertLinks($sibling, $owner, 1, 'sibling');
+
+        try {
+            app(EnforcesPlanLimits::class)->create($sibling->fresh(), PlanMetric::Links, function (Workspace $locked) use ($owner): Link {
+                return Link::query()->findOrFail($this->insertLink($locked, $owner, 'sibling-final'));
+            });
+            $this->fail('The pooled limit must reject a net-new link.');
+        } catch (ValidationException $exception) {
+            $this->assertSame('The account plan allows 25 Short links across its workspaces.', $exception->errors()['plan'][0]);
+        }
+
+        DB::table('links')->where('slug', 'first-24')->delete();
+        $created = app(EnforcesPlanLimits::class)->create($sibling->fresh(), PlanMetric::Links, function (Workspace $locked) use ($owner): Link {
+            return Link::query()->findOrFail($this->insertLink($locked, $owner, 'sibling-recovered'));
+        });
+        $this->assertSame($sibling->id, $created->workspace_id);
+        $this->assertSame(25, app(WorkspaceUsage::class)->metricFor($workspace->fresh(), PlanMetric::Links)['used']);
+    }
+
+    public function test_pooled_member_capacity_counts_distinct_emails_once_across_workspaces(): void
+    {
+        $owner = User::factory()->create();
+        $workspace = $this->teamWorkspace($owner, 'pro');
+        $sibling = $this->teamWorkspace($owner, 'pro');
+        Plan::query()->where('code', 'pro')->update(['member_limit' => 2]);
+        $this->invitation($workspace, 'pending@example.test', 1, now()->addDay());
+        $this->invitation($sibling, ' PENDING@example.test ', 2, now()->addDay());
+
+        $capacity = app(WorkspaceUsage::class)->memberCapacityFor($workspace);
+        $this->assertSame(1, $capacity['members']);
+        $this->assertSame(1, $capacity['pending']);
+        $this->assertSame(0, $capacity['available']);
     }
 
     public function test_plan_limits_reserve_capacity_per_workspace_not_per_user(): void
@@ -160,7 +204,7 @@ class WorkspaceUsageTest extends TestCase
     {
         $workspaceId = DB::table('workspaces')->insertGetId([
             'name' => 'Usage Team',
-            'slug' => 'usage-team-'.$owner->id,
+            'slug' => 'usage-team-'.$owner->id.'-'.DB::table('workspaces')->count(),
             'owner_id' => $owner->id,
             'personal_owner_user_id' => null,
             'created_at' => now(),
