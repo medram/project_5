@@ -28,6 +28,16 @@ class PublicRedirectTest extends TestCase
         $this->assertDatabaseHas('clicks', ['link_id' => $link->id]);
     }
 
+    public function test_install_slug_remains_a_short_link_after_the_app_is_configured(): void
+    {
+        Link::factory()->create([
+            'slug' => 'install',
+            'destination_url' => 'https://example.com/install',
+        ]);
+
+        $this->get('/install')->assertRedirect('https://example.com/install');
+    }
+
     public function test_inactive_short_link_returns_not_found_without_recording_a_click(): void
     {
         Link::factory()->create([

@@ -23,6 +23,9 @@ export default defineConfig(({ mode }) => ({
             formVariants: true,
         }),
     ]),
+    build: {
+        license: { fileName: 'licenses.json' },
+    },
     server: {
         ...browserServerConfig(mode),
         watch: {

@@ -59,7 +59,7 @@ return [
         'media' => [
             'disk' => null,
             'retention_days' => 365,
-            'clamav_path' => env('CLAMSCAN_PATH', 'clamscan'),
+            'clamav_path' => env('CLAMSCAN_PATH', ''),
         ],
         'webhooks' => [
             'retry_delays' => [60, 300],

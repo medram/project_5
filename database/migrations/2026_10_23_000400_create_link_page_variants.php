@@ -35,7 +35,7 @@ return new class extends Migration
                 ->nullable()
                 ->constrained('link_page_variants')
                 ->nullOnDelete();
-            $table->index(['link_page_id', 'link_page_variant_id', 'position']);
+            $table->index(['link_page_id', 'link_page_variant_id', 'position'], 'lp_blocks_page_variant_pos_idx');
         });
 
         Schema::table('link_page_leads', function (Blueprint $table): void {
@@ -83,8 +83,12 @@ return new class extends Migration
             $table->dropColumn('link_page_variant_id');
         });
 
-        Schema::table('link_page_blocks', function (Blueprint $table): void {
-            $table->dropIndex(['link_page_id', 'link_page_variant_id', 'position']);
+        $blockIndex = Schema::hasIndex('link_page_blocks', 'lp_blocks_page_variant_pos_idx')
+            ? 'lp_blocks_page_variant_pos_idx'
+            : 'link_page_blocks_link_page_id_link_page_variant_id_position_index';
+
+        Schema::table('link_page_blocks', function (Blueprint $table) use ($blockIndex): void {
+            $table->dropIndex($blockIndex);
             $table->dropConstrainedForeignId('link_page_variant_id');
         });
 

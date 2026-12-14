@@ -30,7 +30,6 @@ class ContentMediaStorageTest extends TestCase
         Storage::fake(self::DISK);
         config()->set('services.linkpilot.media.disk', self::DISK);
         config()->set('services.linkpilot.media.retention_days', 365);
-        config()->set('services.linkpilot.media.clamav_path', '/missing/linkpilot-clamscan');
     }
 
     public function test_png_is_reencoded_with_metadata_removed_and_opaque_storage_path(): void
@@ -92,15 +91,27 @@ class ContentMediaStorageTest extends TestCase
         }
     }
 
-    public function test_pdf_is_rejected_without_a_real_scanner_and_leaves_no_object(): void
+    public function test_pdf_is_stored_without_a_local_scanner(): void
     {
         [$user, $workspace] = $this->createOwnerAndWorkspace();
         $pdf = UploadedFile::fake()->createWithContent('brief.pdf', "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
-        config()->set('services.linkpilot.media.clamav_path', '/missing/linkpilot-clamscan');
+
+        $media = app(ContentMediaStorage::class)->store($pdf, $workspace, $user, MediaPurpose::File);
+
+        $this->assertSame('application/pdf', $media->mime_type);
+        $this->assertSame('not_required', $media->scan_state);
+        $this->assertTrue(Storage::disk(self::DISK)->exists($media->path));
+    }
+
+    public function test_pdf_is_rejected_when_a_configured_scanner_reports_failure(): void
+    {
+        [$user, $workspace] = $this->createOwnerAndWorkspace();
+        $pdf = UploadedFile::fake()->createWithContent('brief.pdf', "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+        config()->set('services.linkpilot.media.clamav_path', '/bin/false');
 
         try {
             app(ContentMediaStorage::class)->store($pdf, $workspace, $user, MediaPurpose::File);
-            $this->fail('A PDF must fail closed when ClamAV is unavailable.');
+            $this->fail('A PDF must be rejected when a configured scanner fails.');
         } catch (ValidationException) {
             $this->assertDatabaseCount('content_media', 0);
             $this->assertSame([], Storage::disk(self::DISK)->allFiles());

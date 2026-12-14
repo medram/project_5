@@ -69,7 +69,6 @@ use App\Http\Controllers\PublicBioContentMediaController;
 use App\Http\Controllers\PublicBioLinkController;
 use App\Http\Controllers\PublicBioPageController;
 use App\Http\Controllers\PublicCustomPageController;
-use App\Http\Controllers\PublicLinkController;
 use App\Http\Controllers\PublicLinkOverlayController;
 use App\Http\Controllers\PublicLinkPageController;
 use App\Http\Controllers\PublicLinkPageItemController;
@@ -746,7 +745,3 @@ Route::post('{slug}/continue', [PublicLinkOverlayController::class, 'continue'])
 Route::post('{slug}/unlock', LinkAccessController::class)
     ->where('slug', '[a-z0-9-]{4,32}')
     ->name('links.unlock');
-
-Route::get('{slug}', PublicLinkController::class)
-    ->where('slug', '[a-z0-9-]{4,32}')
-    ->name('links.redirect');

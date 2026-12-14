@@ -187,7 +187,7 @@ class LinkPagePresentation
             && ! $media->trashed()
             && ($media->expires_at === null || $media->expires_at->isFuture())
             && $media->visibility === 'private'
-            && $media->scan_state === 'clean'
+            && in_array($media->scan_state, ['not_required', 'clean'], true)
             && $media->mime_type === 'application/pdf';
     }
 }

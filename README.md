@@ -2,6 +2,20 @@
 
 LinkPilot is a Laravel and React publishing console for owned short links and publishable link-in-bio pages.
 
+## Buyer installation and operations
+
+Fresh server installations use the isolated `/install` setup page: place a freshly generated 64-character hexadecimal key in `storage/app/private/installer.key` using the hosting file manager or CLI, then follow the steps in [`documentation/index.html`](documentation/index.html). The page explains readiness, blank-database setup, first administrator creation, scheduler and queue requirements, backups, upgrades, CLI setup and recovery. The web installer refuses non-empty databases, existing configuration, cached bootstrap files and half-finished setups, and never installs demo data. The same guide is the source for the public HTML documentation the seller publishes alongside the item.
+
+Repository-only tooling stays out of the buyer package. Build the release ZIP with:
+
+```bash
+npm run package:codecanyon
+```
+
+`npm run package:codecanyon` uses local PHP 8.4+, Composer, Node and zip when they are installed; otherwise it builds a disposable Docker builder from `docker/php/Dockerfile` and runs the same packager there. When `uploads/GeoLite2-City.mmdb` is missing and a MaxMind key is configured, it downloads the database first with the same updater. The script stages an explicit allowlist, runs the production build with lockfiles, collects browser and map notices into `documentation/`, asserts the archive layout and writes `dist/linkpilot-1.0.0-codecanyon.zip`. It never zips the working tree, so `.env`, databases, private storage, uploads, development references and local scratch files cannot leak into the download. Refresh the committed browser notices with `node scripts/collect-release-notices.cjs . documentation/THIRD_PARTY_NOTICES.txt` when dependencies change.
+
+The GeoLite2 City database is optional, licensed by MaxMind and never bundled. Refresh the local copy at `uploads/GeoLite2-City.mmdb` with `npm run geolite:update` after setting `MAXMIND_LICENSE_KEY` in `.env`.
+
 ## Included workflows
 
 - Create, edit, pause, delete, and inspect owned short links.
@@ -118,7 +132,7 @@ stored in this repository.
 | `PUBLIC_PRIVACY_URL`                                                                           | Privacy-policy link for public consent; required before production lead capture (lead consent is separate from analytics consent). |
 | `LINKPILOT_MEDIA_DISK`                                                                         | Laravel disk for workspace media; configure durable private storage for production (no direct public disk URLs).                   |
 | `CONTENT_MEDIA_RETENTION_DAYS`                                                                 | Active-media lifetime before daily pruning (365 days by default).                                                                  |
-| `CLAMSCAN_PATH`                                                                                | ClamAV executable used to scan PDFs; upload fails closed if scanning is unavailable or unsuccessful.                               |
+| `MAXMIND_LICENSE_KEY`                                                                          | MaxMind key used only by `npm run geolite:update`; it and the downloaded database are excluded from the release ZIP.               |
 | `ANALYTICS_HASH_KEY`, `ANALYTICS_HASH_KEY_VERSION`                                             | Secret and version label used to hash visitor identifiers; rotate the key and bump the version together.                           |
 | `ANALYTICS_GEOIP_DATABASE`                                                                     | Absolute path to an operator-provided local MaxMind `.mmdb`; unavailable files disable country lookup.                             |
 | `ANALYTICS_RETENTION_DAYS`                                                                     | Retention window for consent-gated analytics events before `linkpilot:prune-analytics` removes them.                               |
@@ -134,10 +148,11 @@ from the listed CIDRs. LinkPilot checks the socket peer address; forwarded clien
 address headers never grant trust. An untrusted or invalid country is treated as
 unknown and uses the link's default target.
 
-`ANALYTICS_GEOIP_DATABASE` points to a local MaxMind GeoLite2 Country `.mmdb`
-file. Obtain and update the database under its applicable license, mount it
-read-only into the application and worker, and do not commit the database or
-license credentials. LinkPilot performs no remote GeoIP lookup. An empty,
+`ANALYTICS_GEOIP_DATABASE` points to a local MaxMind GeoLite2 Country or City
+`.mmdb` file. Point it at `uploads/GeoLite2-City.mmdb` (or an absolute path),
+refresh that file with `npm run geolite:update`, and keep the database and
+license key out of version control. Obtain and update the database under its
+applicable license. LinkPilot performs no remote GeoIP lookup. An empty,
 unreadable, or corrupt file leaves country results unavailable.
 
 `APP_URL` is the canonical origin used in password-reset links. Normal web
@@ -155,8 +170,8 @@ Run Laravel's scheduler every minute in production (for example, cron
 Content media uses `LINKPILOT_MEDIA_DISK` and must remain on durable private
 storage; eligible published blocks are delivered through LinkPilot routes.
 `CONTENT_MEDIA_RETENTION_DAYS` defaults to 365 days, after which active media is
-permanently pruned. PDF uploads fail closed unless the executable configured by
-`CLAMSCAN_PATH` completes a clean ClamAV scan. Production lead capture requires
+permanently pruned. PDF uploads rely on the hosting provider's malware scanning;
+no local scanner is required. Production lead capture requires
 `PUBLIC_PRIVACY_URL`; lead-collection consent is distinct from analytics
 tracking consent, and accepted lead values are permanently purged after 30 days.
 Tracking pixels are limited to fixed Meta Pixel and GA4 integrations — arbitrary

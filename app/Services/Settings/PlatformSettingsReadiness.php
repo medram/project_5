@@ -33,7 +33,10 @@ class PlatformSettingsReadiness
         return ['state' => $state, 'items' => $items];
     }
 
-    /** @param array<string, mixed> $resolved */
+    /**
+     * @param  array<string, mixed>  $resolved
+     * @return list<array{label: string, state: string, detail: string}>
+     */
     private function email(array $resolved): array
     {
         $email = $resolved['email'] ?? [];
@@ -51,7 +54,10 @@ class PlatformSettingsReadiness
         return $items;
     }
 
-    /** @param array<string, mixed> $resolved */
+    /**
+     * @param  array<string, mixed>  $resolved
+     * @return list<array{label: string, state: string, detail: string}>
+     */
     private function subscriptions(array $resolved): array
     {
         $subscriptions = $resolved['subscriptions'] ?? [];
@@ -120,7 +126,10 @@ class PlatformSettingsReadiness
         return ['label' => 'Stripe mode', 'state' => 'ready', 'detail' => ucfirst($publishableMode).' mode'];
     }
 
-    /** @param array<string, mixed> $resolved */
+    /**
+     * @param  array<string, mixed>  $resolved
+     * @return list<array{label: string, state: string, detail: string}>
+     */
     private function authentication(array $resolved): array
     {
         $authentication = $resolved['authentication'] ?? [];
@@ -135,7 +144,10 @@ class PlatformSettingsReadiness
         ];
     }
 
-    /** @param array<string, mixed> $resolved */
+    /**
+     * @param  array<string, mixed>  $resolved
+     * @return list<array{label: string, state: string, detail: string}>
+     */
     private function captcha(array $resolved): array
     {
         $captcha = $resolved['captcha'] ?? [];
@@ -151,7 +163,10 @@ class PlatformSettingsReadiness
         ];
     }
 
-    /** @param array<string, mixed> $resolved */
+    /**
+     * @param  array<string, mixed>  $resolved
+     * @return list<array{label: string, state: string, detail: string}>
+     */
     private function analytics(array $resolved): array
     {
         return [
@@ -180,10 +195,6 @@ class PlatformSettingsReadiness
             $items[] = $this->requirement('Bucket', filled($configuration['bucket'] ?? null));
             $items[] = $this->requirement('Region', filled($configuration['region'] ?? null));
         }
-
-        $items[] = filled(config('services.linkpilot.media.clamav_path'))
-            ? ['label' => 'ClamAV executable', 'state' => 'ready', 'detail' => 'Deployment-owned scanner path is configured.']
-            : ['label' => 'ClamAV executable', 'state' => 'incomplete', 'detail' => 'PDF uploads fail closed without a scanner.'];
 
         return $items;
     }

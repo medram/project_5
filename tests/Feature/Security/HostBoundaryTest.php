@@ -69,6 +69,10 @@ class HostBoundaryTest extends TestCase
         $this->getFromHost($domain->hostname, "/{$link->slug}")
             ->assertRedirect($link->destination_url);
 
+        $link->update(['slug' => 'install']);
+        $this->getFromHost($domain->hostname, '/install')
+            ->assertRedirect($link->destination_url);
+
         $this->getFromHost("{$domain->hostname}:8443", "/{$link->slug}")
             ->assertNotFound();
     }

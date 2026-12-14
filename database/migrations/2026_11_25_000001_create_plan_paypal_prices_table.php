@@ -17,7 +17,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('plan_id')->constrained()->cascadeOnDelete();
             $id = $table->string('paypal_plan_id');
-            if (DB::getDriverName() === 'mysql') {
+            if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
                 $id->collation('utf8mb4_bin');
             }
             $id->unique();

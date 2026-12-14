@@ -146,7 +146,7 @@ return new class extends Migration
             $table->string('revocation_reason', 500)->nullable();
             $table->timestamps();
 
-            $table->index(['workspace_id', 'revoked_at', 'expires_at']);
+            $table->index(['workspace_id', 'revoked_at', 'expires_at'], 'workspace_overrides_active_idx');
         });
 
         Schema::create('billing_health_records', function (Blueprint $table): void {

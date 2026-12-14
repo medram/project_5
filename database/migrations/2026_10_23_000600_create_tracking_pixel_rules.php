@@ -47,7 +47,7 @@ return new class extends Migration
             Schema::create('link_overlay_tracking_pixel', function (Blueprint $table): void {
                 $table->foreignId('link_overlay_id')->constrained()->cascadeOnDelete();
                 $table->foreignId('tracking_pixel_id')->constrained()->cascadeOnDelete();
-                $table->unique(['link_overlay_id', 'tracking_pixel_id']);
+                $table->unique(['link_overlay_id', 'tracking_pixel_id'], 'lp_overlay_pixel_unique');
             });
         }
 

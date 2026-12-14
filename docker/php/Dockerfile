@@ -5,7 +5,7 @@ FROM node:22-bookworm-slim AS node
 FROM php:8.5-cli-bookworm
 
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends git sqlite3 unzip libfreetype6-dev libjpeg62-turbo-dev libpng-dev libwebp-dev \
+    && apt-get install --yes --no-install-recommends git sqlite3 unzip zip libfreetype6-dev libjpeg62-turbo-dev libpng-dev libwebp-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j"$(nproc)" gd bcmath \
     && rm -rf /var/lib/apt/lists/*

@@ -15,7 +15,7 @@ return new class extends Migration
             $table->foreignId('plan_paypal_price_id')->constrained()->restrictOnDelete();
             $table->uuid('custom_id')->unique();
             $providerId = $table->string('paypal_subscription_id')->nullable();
-            if (DB::getDriverName() === 'mysql') {
+            if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
                 $providerId->collation('utf8mb4_bin');
             }
             $providerId->unique();

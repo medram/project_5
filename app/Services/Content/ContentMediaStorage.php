@@ -88,10 +88,9 @@ class ContentMediaStorage
                     $this->rejectFile();
                 }
 
-                $this->scanPdf($file->getRealPath());
+                $scanState = $this->scanPdf($file->getRealPath()) ? 'clean' : 'not_required';
                 $sourcePath = $file->getRealPath();
                 $extension = 'pdf';
-                $scanState = 'clean';
             }
 
             $hash = hash_file('sha256', $sourcePath);
@@ -413,11 +412,11 @@ class ContentMediaStorage
         return $image;
     }
 
-    private function scanPdf(string $path): void
+    private function scanPdf(string $path): bool
     {
-        $scanner = (string) config('services.linkpilot.media.clamav_path', 'clamscan');
-        if (trim($scanner) === '') {
-            $this->rejectFile();
+        $scanner = trim((string) config('services.linkpilot.media.clamav_path', ''));
+        if ($scanner === '') {
+            return false;
         }
 
         $process = new Process([$scanner, '--no-summary', $path]);
@@ -433,6 +432,8 @@ class ContentMediaStorage
         if (! $process->isSuccessful()) {
             $this->rejectFile();
         }
+
+        return true;
     }
 
     private function diskName(): string

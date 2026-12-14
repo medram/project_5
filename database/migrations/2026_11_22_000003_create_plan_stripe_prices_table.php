@@ -28,7 +28,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('plan_id')->constrained()->cascadeOnDelete();
             $price = $table->string('stripe_price_id');
-            if (DB::getDriverName() === 'mysql') {
+            if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
                 $price->collation('utf8mb4_bin');
             }
             $price->unique();

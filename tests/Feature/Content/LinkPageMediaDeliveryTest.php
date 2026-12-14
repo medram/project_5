@@ -12,8 +12,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use League\Flysystem\UnableToReadFile;
-use Symfony\Component\Process\Exception\ProcessStartFailedException;
-use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class LinkPageMediaDeliveryTest extends TestCase
@@ -76,10 +74,6 @@ class LinkPageMediaDeliveryTest extends TestCase
 
     public function test_eligible_pdf_download_is_attachment_only_with_a_sanitized_filename(): void
     {
-        if (! $this->clamavAvailable()) {
-            $this->markTestSkipped('A real ClamAV executable is required to verify successful PDF delivery.');
-        }
-
         $owner = User::factory()->create();
         $page = $this->createPage($owner);
         $this->actingAs($owner)
@@ -95,7 +89,7 @@ class LinkPageMediaDeliveryTest extends TestCase
 
         $blockId = (int) DB::table('link_page_blocks')->where('link_page_id', $page->id)->value('id');
         $media = $this->mediaForBlock($blockId);
-        $this->assertSame('clean', $media->scan_state);
+        $this->assertSame('not_required', $media->scan_state);
         $stored = Storage::disk(self::DISK)->get($media->path);
 
         $response = $this->get('/content-media/'.$media->public_id)
@@ -191,14 +185,12 @@ class LinkPageMediaDeliveryTest extends TestCase
         ]);
     }
 
-    public function test_missing_clamav_leaves_no_file_block_media_or_storage_object(): void
+    public function test_pdf_upload_succeeds_when_no_local_scanner_is_configured(): void
     {
-        config()->set('services.linkpilot.media.clamav_path', '/missing/linkpilot-clamscan');
         $owner = User::factory()->create();
         $page = $this->createPage($owner);
 
         $this->actingAs($owner)
-            ->from("/dashboard/link-pages/{$page->id}")
             ->post("/dashboard/link-pages/{$page->id}/blocks", [
                 'type' => 'file',
                 'is_active' => true,
@@ -207,11 +199,12 @@ class LinkPageMediaDeliveryTest extends TestCase
                     "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n",
                 ),
             ])
-            ->assertSessionHasErrors('file');
+            ->assertRedirect("/dashboard/link-pages/{$page->id}");
 
-        $this->assertDatabaseMissing('link_page_blocks', ['link_page_id' => $page->id]);
-        $this->assertDatabaseCount('content_media', 0);
-        $this->assertSame([], Storage::disk(self::DISK)->allFiles());
+        $blockId = (int) DB::table('link_page_blocks')->where('link_page_id', $page->id)->value('id');
+        $media = $this->mediaForBlock($blockId);
+        $this->assertSame('not_required', $media->scan_state);
+        $this->assertTrue(Storage::disk(self::DISK)->exists($media->path));
     }
 
     /** @param array<string, mixed> $overrides */
@@ -254,20 +247,5 @@ class LinkPageMediaDeliveryTest extends TestCase
         $mediaId = (int) DB::table('link_page_blocks')->where('id', $blockId)->value('content_media_id');
 
         return ContentMedia::query()->findOrFail($mediaId);
-    }
-
-    private function clamavAvailable(): bool
-    {
-        $scanner = (string) config('services.linkpilot.media.clamav_path', 'clamscan');
-        $process = new Process([$scanner, '--version']);
-        $process->setTimeout(5);
-
-        try {
-            $process->run();
-        } catch (ProcessStartFailedException) {
-            return false;
-        }
-
-        return $process->isSuccessful();
     }
 }

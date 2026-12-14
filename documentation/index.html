@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LinkPilot installation and operations guide</title>
+    <style>
+        :root { color-scheme: light; --page: #f5f5f5; --surface: #fff; --ink: #18181b; --muted: #52525b; --border: #dedee0; --accent: #0a6fd0; --error: #a52226; }
+        * { box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+        body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.65 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        a { color: #095cae; text-underline-offset: 2px; }
+        a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+        code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+        code { overflow-wrap: anywhere; }
+        pre { overflow-x: auto; background: #18181b; color: #f4f4f5; border-radius: 8px; padding: 16px; line-height: 1.5; }
+        pre code { font-size: inherit; }
+        header { padding: 40px 20px 32px; background: var(--surface); border-bottom: 1px solid var(--border); }
+        .wrap { max-width: 1040px; margin: 0 auto; }
+        h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.02em; }
+        h2 { font-size: 22px; line-height: 1.3; margin: 40px 0 12px; }
+        h3 { font-size: 17px; margin: 24px 0 8px; }
+        p, li { max-width: 78ch; }
+        .lead { color: var(--muted); font-size: 18px; margin: 0; }
+        nav { margin-top: 24px; }
+        nav ul { columns: 2; column-gap: 32px; list-style: none; padding: 0; margin: 0; }
+        nav li { margin: 0 0 6px; break-inside: avoid; }
+        main { padding: 8px 20px 64px; }
+        section { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-top: 20px; }
+        .note, .warning { border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+        .note { background: #eef6fe; border-left: 3px solid var(--accent); }
+        .warning { background: #fff3f3; border-left: 3px solid var(--error); }
+        table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+        th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); padding: 10px 12px; }
+        th { background: #f4f4f5; }
+        .table-scroll { overflow-x: auto; }
+        @media (max-width: 720px) { nav ul { columns: 1; } header { padding-top: 24px; } section { padding: 20px; } h1 { font-size: 26px; } }
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    </style>
+</head>
+<body>
+<header>
+    <div class="wrap">
+        <h1>LinkPilot installation and operations guide</h1>
+        <p class="lead">Install the application, create the first administrator, and keep the site running.</p>
+        <nav aria-label="Guide sections">
+            <ul>
+                <li><a href="#requirements">Server requirements</a></li>
+                <li><a href="#upload">Upload and document root</a></li>
+                <li><a href="#database">Create the database</a></li>
+                <li><a href="#key">Create the private setup key</a></li>
+                <li><a href="#web-install">Run the web installer</a></li>
+                <li><a href="#first-steps">First sign-in and first link</a></li>
+                <li><a href="#branding">Branding and settings</a></li>
+                <li><a href="#background">Scheduler and queue worker</a></li>
+                <li><a href="#email">Email and notifications</a></li>
+                <li><a href="#billing">Billing providers</a></li>
+                <li><a href="#analytics">Analytics and GeoIP</a></li>
+                <li><a href="#backups">Backups and security</a></li>
+                <li><a href="#recovery">Installation recovery</a></li>
+                <li><a href="#upgrades">Upgrades</a></li>
+                <li><a href="#cli">Command-line setup</a></li>
+                <li><a href="#troubleshooting">Troubleshooting</a></li>
+                <li><a href="#credits">Third-party credits</a></li>
+            </ul>
+        </nav>
+    </div>
+</header>
+<main class="wrap">
+    <section id="requirements">
+        <h2>1. Server requirements</h2>
+        <p>Use a Linux hosting account that lets you set the document root to the application's <code>public</code> directory and serve it over HTTPS. The tested runtime is:</p>
+        <div class="table-scroll">
+            <table>
+                <thead><tr><th>Component</th><th>Required</th><th>Tested</th></tr></thead>
+                <tbody>
+                    <tr><td>PHP</td><td>8.4.1 or newer on the 8.4 or 8.5 branch</td><td>PHP 8.5.13</td></tr>
+                    <tr><td>PHP extensions</td><td>BCMath, cURL, DOM, fileinfo, filter, GD (PNG, JPEG, WebP), hash, iconv, IDN support through Intl or the bundled polyfill, JSON, libxml, mbstring, OpenSSL, PDO, session, tokenizer</td><td>The same set, plus <code>pdo_mysql</code> and <code>pdo_sqlite</code></td></tr>
+                    <tr><td>Database</td><td>MySQL 8.x / MariaDB 11.x with <code>pdo_mysql</code>, or SQLite with <code>pdo_sqlite</code></td><td>MySQL 8.4.13, MariaDB 11.4.14, SQLite</td></tr>
+                    <tr><td>Web server</td><td>Apache with <code>mod_rewrite</code>, or Nginx</td><td>PHP built-in server for the packaged runtime proof</td></tr>
+                    <tr><td>Temporary first-run access</td><td>Write access to the application root, private storage, framework storage and bootstrap cache; PHP must not disable symbolic links</td><td>Checked by the installer</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>PHP 8.4 is the minimum Laravel 13 runtime used by this package. The application depends on the PHP packages included in the <code>vendor</code> directory, so no Composer, Node.js or development server is needed on the hosting account.</p>
+    </section>
+
+    <section id="upload">
+        <h2>2. Upload and document root</h2>
+        <p>Upload the <code>linkpilot</code> directory outside the public web root where possible. The web server must answer from <code>linkpilot/public</code>, never from <code>linkpilot</code> itself: <code>.env</code>, database files, logs and compiled configuration live outside <code>public</code>.</p>
+        <h3>Apache</h3>
+        <p>Point the virtual host document root to the <code>public</code> directory and allow the shipped <code>.htaccess</code> rewrite rules:</p>
+        <pre><code>DocumentRoot /var/www/linkpilot/public
+&lt;Directory /var/www/linkpilot/public&gt;
+    AllowOverride All
+    Require all granted
+&lt;/Directory&gt;</code></pre>
+        <h3>Nginx</h3>
+        <pre><code>server {
+    listen 443 ssl;
+    server_name links.example.com;
+    root /var/www/linkpilot/public;
+    index index.php;
+    location / { try_files $uri $uri/ /index.php?$query_string; }
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+    location ~ /\. { deny all; }
+}</code></pre>
+        <p>Enable HTTPS before installation. The installer accepts plain HTTP only for genuine loopback development connections such as <code>http://127.0.0.1</code>.</p>
+        <h3>Permissions</h3>
+        <p>During setup, the web server user must be able to write the application root, <code>storage/</code> and <code>bootstrap/cache/</code>. After setup, <code>.env</code> becomes read-only and the server can run with write access limited to <code>storage/</code>.</p>
+    </section>
+
+    <section id="database">
+        <h2>3. Create the database</h2>
+        <p>The installer refuses a non-empty database; use a new database dedicated to this copy of LinkPilot.</p>
+        <h3>MySQL or MariaDB</h3>
+        <pre><code>CREATE DATABASE linkpilot CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'linkpilot'@'localhost' IDENTIFIED BY 'choose-a-strong-password';
+GRANT ALL PRIVILEGES ON linkpilot.* TO 'linkpilot'@'localhost';</code></pre>
+        <h3>SQLite</h3>
+        <p>No separate database server is needed. The installer creates <code>storage/app/private/linkpilot.sqlite</code> itself and requires that file path to be free.</p>
+        <div class="warning">Do not place a SQLite database in <code>public/</code> or reuse a database that already contains another site's tables.</div>
+    </section>
+
+    <section id="key">
+        <h2>4. Create the private setup key</h2>
+        <p>The installer stays closed until a private key file exists. In a terminal on the server, create a 64-character hexadecimal key and keep the value:</p>
+        <pre><code>mkdir -p storage/app/private
+php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;' &gt; storage/app/private/installer.key
+chmod 600 storage/app/private/installer.key</code></pre>
+        <p>No key is included in the package or any URL. Without this file, <code>/install</code> explains the requirement and cannot touch a database.</p>
+    </section>
+
+    <section id="web-install">
+        <h2>5. Run the web installer</h2>
+        <ol>
+            <li>Open <code>https://links.example.com/install</code>.</li>
+            <li>Check that every readiness row says <strong>Ready</strong>. If one does not, fix the server first; the form will not activate the application.</li>
+            <li>Enter the setup key.</li>
+            <li>Enter the site name, then keep the pre-filled site origin if it matches your public address.</li>
+            <li>Choose MySQL, MariaDB or SQLite and enter the database details from step 3.</li>
+            <li>Enter the first administrator's name, email address and a strong password.</li>
+            <li>Select <strong>Install LinkPilot</strong> and wait for the completion screen.</li>
+        </ol>
+        <p>The installer migrates an empty database, creates one verified administrator as a super administrator with a personal workspace, writes the production configuration, and then removes the setup key. It never signs the administrator in automatically and never installs demo accounts or data.</p>
+        <div class="note">The setup form and completion page use their own minimal session. Normal application pages stay closed until the installation finishes.</div>
+    </section>
+
+    <section id="first-steps">
+        <h2>6. First sign-in and first link</h2>
+        <p>Open <code>/login</code> and sign in with the administrator account. If email verification is enforced, use the console or database path described by your hosting provider; the installer marks the first administrator as verified.</p>
+        <ol>
+            <li>Open <strong>Short links</strong> in the user sidebar.</li>
+            <li>Select <strong>Create short link</strong>, enter an HTTPS destination and a slug, then save.</li>
+            <li>Open <strong>QR codes</strong> to create a campaign and download a PNG or SVG.</li>
+            <li>Administrators can review platform totals under <strong>Administration</strong> at <code>/admin</code>.</li>
+        </ol>
+        <p>A short slug is unique across the active workspace. Custom domains and public identity pages appear when their settings and DNS records are configured.</p>
+    </section>
+
+    <section id="branding">
+        <h2>7. Branding and settings</h2>
+        <p>Administrators manage platform settings at <code>/admin/settings</code>: site name, public pages, themes, email, analytics consent, subscriptions and localization. Stored settings override the safe defaults written during installation.</p>
+        <p>Upload a logo, favicon and optional social image under the <strong>General</strong> and <strong>SEO</strong> sections. Keep <code>APP_URL</code> as the canonical HTTPS origin; custom domains are verified separately and serve only the routes meant for them.</p>
+    </section>
+
+    <section id="background">
+        <h2>8. Scheduler and queue worker</h2>
+        <p>Scheduled maintenance includes custom-domain verification and retention pruning. Queued work includes webhook deliveries and notifications. Every production copy needs both processes:</p>
+        <pre><code># every minute, for example through cron
+* * * * * cd /var/www/linkpilot &amp;&amp; php artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1
+
+# a supervised long-running worker (systemd, Supervisor, or your host's process manager)
+php artisan queue:work --sleep=3 --tries=3</code></pre>
+        <p>Restart the worker after deploying new code. Queue connection, cache store and session driver defaults use the database; the installer writes those values into <code>.env</code>.</p>
+    </section>
+
+    <section id="email">
+        <h2>9. Email and notifications</h2>
+        <p>Without SMTP, password-reset and notification mail is written to the application log and not delivered. Configure the mail transport in <strong>Administration → Settings → Email</strong>, then send a test message before relying on email.</p>
+        <p>In-app notifications require only the database and work without SMTP. Category email is sent only when the recipient enables that category and a working mailer is configured.</p>
+    </section>
+
+    <section id="billing">
+        <h2>10. Billing providers</h2>
+        <p>Plans and usage work without a payment provider. Stripe and PayPal are optional. Configure them under <strong>Administration → Settings → Payment gateways</strong>, then verify each price or plan ID under <strong>Administration → Plans</strong>.</p>
+        <ul>
+            <li>Stripe webhooks arrive at <code>/stripe/webhook</code>; the signing secret must match.</li>
+            <li>PayPal webhooks arrive at <code>/paypal/webhook</code>; register the events listed in the administrator console.</li>
+            <li>Return URLs never grant access. Only a verified provider event or provider lookup changes a subscription.</li>
+        </ul>
+        <div class="note">The package does not include demo products, prices or accounts. Create provider objects in your own Stripe or PayPal account.</div>
+    </section>
+
+    <section id="analytics">
+        <h2>11. Analytics and GeoIP</h2>
+        <h3>Analytics privacy</h3>
+        <p>Analytics events are consent-gated. The platform stores coarse dimensions and hashes visitor keys; it does not retain raw IP addresses in analytics rows. Configure a stable <code>ANALYTICS_HASH_KEY</code> and version before collecting data, and rotate both together.</p>
+        <h3>GeoIP (optional)</h3>
+        <p>Country maps stay empty until you provide a MaxMind GeoLite2 Country or City <code>.mmdb</code> file and set <code>ANALYTICS_GEOIP_DATABASE</code> to its absolute path outside the web root. Where Node.js is available, set <code>MAXMIND_LICENSE_KEY</code> in <code>.env</code> and run <code>npm run geolite:update</code> to download the current City database to <code>uploads/GeoLite2-City.mmdb</code>. Obtain and update the database under MaxMind's license; neither the key nor the database is included in this download. No remote GeoIP lookup runs at request time.</p>
+    </section>
+
+    <section id="backups">
+        <h2>12. Backups, security and persistence</h2>
+        <ul>
+            <li>Back up the database and <code>storage/</code> together — uploaded media, QR logos and private documents live in storage.</li>
+            <li>Back up <code>.env</code> securely. It contains <code>APP_KEY</code>, the encryption key for stored secrets. Losing it makes encrypted provider credentials and settings unreadable.</li>
+            <li>Back up <code>storage/app/private/installation.complete</code>. It keeps the installer closed even when a configuration file is missing.</li>
+            <li>Keep <code>.env</code> out of source control, public directories and support attachments. Use hosting secrets when the host manages environment variables; the web installer then uses the CLI path instead.</li>
+            <li>After setup, remove the setup key and keep the application root read-only for the web server where the host allows it.</li>
+            <li>Serve the site over HTTPS and set secure cookies through the host's TLS configuration. Session, cache and queue tables are created by the migrations.</li>
+        </ul>
+    </section>
+
+    <section id="recovery">
+        <h2>13. Installation recovery</h2>
+        <h3>The setup key is still present</h3>
+        <p>If the completion screen did not appear, open <code>/install</code> again and read the message. A failure before database writes leaves the target database empty and can be retried with the same key. A failed migration leaves a partially migrated database; create a new empty database and use a new setup key rather than deleting the old database.</p>
+        <h3>The database finished but <code>.env</code> was not published</h3>
+        <p>The installer writes <code>.env.install-candidate</code> next to the intended <code>.env</code>, then hard-links it into place without replacing an existing file. If publication stopped, keep the candidate private, confirm it contains the intended database settings, and move it into place yourself once you are certain no other configuration exists:</p>
+        <pre><code>chmod 600 .env.install-candidate
+mv .env.install-candidate .env</code></pre>
+        <p>Never overwrite an existing <code>.env</code>. Never rerun installation against a database that already received LinkPilot tables.</p>
+        <h3>An installation is configured but the database is unavailable</h3>
+        <p>Normal pages return a service-unavailable response until the database responds. Restore the database or fix its credentials; the installer never opens a configured site.</p>
+    </section>
+
+    <section id="upgrades">
+        <h2>14. Upgrades</h2>
+        <ol>
+            <li>Back up the database, <code>storage/</code>, <code>.env</code> and the completion marker.</li>
+            <li>Replace the application code, keeping the existing <code>.env</code>, <code>storage/</code> and database.</li>
+            <li>Run <code>php artisan migrate --force</code>.</li>
+            <li>Rebuild caches if the host uses them: <code>php artisan config:cache</code>, <code>php artisan route:cache</code> and <code>php artisan view:cache</code>.</li>
+            <li>Restart PHP-FPM, the queue worker and any scheduler process.</li>
+        </ol>
+        <p>Keep <code>APP_KEY</code> and the completion marker across upgrades. Deleting either turns encrypted data unreadable or reopens the first-run gate.</p>
+    </section>
+
+    <section id="cli">
+        <h2>15. Command-line setup</h2>
+        <p>Use this path when the host supplies environment variables itself, disables atomic publication, or does not allow temporary first-run writes. From the application root:</p>
+        <pre><code>cp .env.example .env
+php artisan key:generate --force
+# Set APP_ENV=production, APP_DEBUG=false, APP_URL and the database values in .env or the host environment.
+php artisan migrate --force
+php artisan linkpilot:create-admin --name="Site owner" --email="owner@example.com"</code></pre>
+        <p>Then create the completion marker so the web installer cannot reopen:</p>
+        <pre><code>mkdir -p storage/app/private
+printf 'LinkPilot installation completed.\n' &gt; storage/app/private/installation.complete
+chmod 600 storage/app/private/installation.complete
+rm -f storage/app/private/installer.key</code></pre>
+        <p>The CLI path never inserts demo records unless you explicitly run a seeder.</p>
+    </section>
+
+    <section id="troubleshooting">
+        <h2>16. Troubleshooting</h2>
+        <div class="table-scroll">
+            <table>
+                <thead><tr><th>Symptom</th><th>What to check</th></tr></thead>
+                <tbody>
+                    <tr><td><code>/install</code> says the key file is missing</td><td>Create <code>storage/app/private/installer.key</code> as shown in step 4, then reload.</td></tr>
+                    <tr><td>The database row says Needs attention</td><td>Install the PDO driver for the chosen engine and restart PHP-FPM; SQLite needs <code>pdo_sqlite</code>, MySQL and MariaDB need <code>pdo_mysql</code>.</td></tr>
+                    <tr><td>Private storage or configuration says Needs attention</td><td>Make the application root, <code>storage/</code> and <code>bootstrap/cache/</code> writable during setup.</td></tr>
+                    <tr><td>Built application assets says Needs attention</td><td>The complete <code>public/build</code> tree and <code>manifest.json</code> must be uploaded.</td></tr>
+                    <tr><td>Setup says another installation is in progress</td><td>Wait for the first request to finish; the installer holds a private file lock.</td></tr>
+                    <tr><td>Normal pages return service unavailable</td><td>The site is configured but the database is unreachable. The installer stays closed by design.</td></tr>
+                    <tr><td>Unable to publish the configuration file</td><td>The host blocks symbolic links or the application root is read-only; use the CLI path in section 15.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>If a symptom is not here, inspect <code>storage/logs/laravel.log</code>. Password fields and the setup key are never flashed to the browser or written to the log.</p>
+    </section>
+
+    <section id="credits">
+        <h2>17. Third-party credits</h2>
+        <p>Composer packages carry their own license files inside <code>vendor/</code> and are redistributed under those licenses. Bundled browser packages, the local flag set and the map data sources are listed in <code>THIRD_PARTY_NOTICES.md</code>, with the full dependency texts in <code>THIRD_PARTY_NOTICES.txt</code> and the map data policy in <code>MAP_DATA_POLICY.md</code>, next to this guide in the download. The map's locally bundled geometry derives from Natural Earth Admin 0 Countries.</p>
+        <p>LinkPilot's application source remains under the license stated in the distributed package metadata. This guide makes no claim of marketplace approval, exclusivity or AI-content eligibility on the seller's behalf.</p>
+    </section>
+</main>
+</body>
+</html>

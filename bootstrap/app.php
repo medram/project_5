@@ -1,25 +1,35 @@
 <?php
 
+use App\Http\Controllers\PublicLinkController;
 use App\Http\Middleware\ApplyPlatformSettings;
 use App\Http\Middleware\EnsureAccountUsable;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureAllowedHost;
+use App\Http\Middleware\EnsureInstallationGate;
 use App\Http\Middleware\EnsurePlatformPermission;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\PrepareInstallationSession;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\TrackLastSeen;
 use App\Http\Responses\ApiError;
+use App\Services\Installation\InstallationState;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -29,8 +39,27 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
+        then: function (): void {
+            if (app(InstallationState::class)->isFresh()) {
+                Route::middleware('setup')->group(base_path('routes/install.php'));
+            }
+
+            Route::middleware('web')->get('{slug}', PublicLinkController::class)
+                ->where('slug', '[a-z0-9-]{4,32}')
+                ->name('links.redirect');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(EnsureInstallationGate::class);
+        $middleware->group('setup', [
+            PrepareInstallationSession::class,
+            EncryptCookies::class,
+            AddQueuedCookiesToResponse::class,
+            StartSession::class,
+            ShareErrorsFromSession::class,
+            PreventRequestForgery::class,
+        ]);
+        $middleware->prependToPriorityList(EncryptCookies::class, PrepareInstallationSession::class);
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
         $middleware->preventRequestsDuringMaintenance(except: ['/up']);
         $middleware->validateCsrfTokens(except: ['stripe/webhook', 'paypal/webhook']);
@@ -58,6 +87,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(AuthenticatesRequests::class, EnsureAllowedHost::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['setup_key', 'db_password', 'admin_password', 'admin_password_confirmation']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

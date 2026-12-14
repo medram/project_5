@@ -43,7 +43,7 @@ class ContentMediaController extends Controller
             && in_array($media->scan_state, ['not_required', 'clean'], true);
         $isFile = $block->type === 'file'
             && $media->mime_type === 'application/pdf'
-            && $media->scan_state === 'clean';
+            && in_array($media->scan_state, ['not_required', 'clean'], true);
         abort_unless($isImage || $isFile, 404);
 
         $disk = Storage::disk($media->disk);
