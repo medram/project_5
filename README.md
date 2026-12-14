@@ -9,10 +9,21 @@ Fresh server installations use the isolated `/install` setup page: place a fresh
 Repository-only tooling stays out of the buyer package. Build the release ZIP with:
 
 ```bash
-npm run package:codecanyon
+yarn build:zip
 ```
 
-`npm run package:codecanyon` uses local PHP 8.4+, Composer, Node and zip when they are installed; otherwise it builds a disposable Docker builder from `docker/php/Dockerfile` and runs the same packager there. When `uploads/GeoLite2-City.mmdb` is missing and a MaxMind key is configured, it downloads the database first with the same updater. The script stages an explicit allowlist, runs the production build with lockfiles, collects browser and map notices into `documentation/`, asserts the archive layout and writes `dist/linkpilot-1.0.0-codecanyon.zip`. It never zips the working tree, so `.env`, databases, private storage, uploads, development references and local scratch files cannot leak into the download. Refresh the committed browser notices with `node scripts/collect-release-notices.cjs . documentation/THIRD_PARTY_NOTICES.txt` when dependencies change.
+`yarn build:zip` uses local PHP 8.4+, Composer, Node and zip when they are installed; otherwise it builds a disposable Docker builder from `docker/php/Dockerfile` and runs the same packager there. When `uploads/GeoLite2-City.mmdb` is missing and a MaxMind key is configured, it downloads the database first with the same updater. The script stages an explicit allowlist, runs the production build with lockfiles, collects browser and map notices into `documentation/`, asserts the archive layout and writes `dist/linkpilot-1.0.0-codecanyon.zip`. It never zips the working tree, so `.env`, databases, private storage, uploads, development references and local scratch files cannot leak into the download. Refresh the committed browser notices with `node scripts/collect-release-notices.cjs . documentation/THIRD_PARTY_NOTICES.txt` when dependencies change.
+
+### Tag releases
+
+Update `ReleaseManifest::VERSION`, then push a matching version tag to build the same archive on GitHub:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+`.github/workflows/codecanyon-release.yml` accepts tags with or without the `v` prefix. It requires the tag to match `ReleaseManifest::VERSION`, uploads `dist/*.zip` as a workflow artifact, and creates or updates the GitHub release with that archive attached. Manual workflow runs build the artifact without creating a release. The MaxMind key and GeoLite database are not needed and are never bundled.
 
 The GeoLite2 City database is optional, licensed by MaxMind and never bundled. Refresh the local copy at `uploads/GeoLite2-City.mmdb` with `npm run geolite:update` after setting `MAXMIND_LICENSE_KEY` in `.env`.
 

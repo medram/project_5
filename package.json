@@ -7,7 +7,7 @@
         "build:ssr": "vp build && vp build --ssr",
         "dev": "vp dev",
         "geolite:update": "bash scripts/update-geolite.sh",
-        "package:codecanyon": "node scripts/package-codecanyon.mjs",
+        "build:zip": "node scripts/package-codecanyon.mjs",
         "check": "vp check",
         "check:fix": "vp check --fix",
         "types:check": "tsc --noEmit"

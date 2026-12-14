@@ -80,7 +80,7 @@ if (['php', 'composer', 'npm', 'node', 'zip'].every(has)) {
         `/out/${basename(output)}`,
     ]);
 } else {
-    console.error('Install PHP 8.4+, Composer, Node 22 and zip, or install Docker, then rerun npm run package:codecanyon.');
+    console.error('Install PHP 8.4+, Composer, Node 22 and zip, or install Docker, then rerun yarn build:zip.');
     process.exit(1);
 }
 

@@ -128,6 +128,7 @@ const fs = require("fs");
 const file = process.argv[2];
 const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
 if (pkg.scripts) {
+    delete pkg.scripts["build:zip"];
     delete pkg.scripts["package:codecanyon"];
 }
 fs.writeFileSync(file, `${JSON.stringify(pkg, null, 4)}\n`);
