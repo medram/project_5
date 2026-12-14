@@ -14,6 +14,7 @@ void createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name === 'welcome':
+            case name === 'pricing/index':
             case name === 'bio-pages/public':
             case name === 'link-pages/public':
             case name === 'links/overlay':

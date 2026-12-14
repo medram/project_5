@@ -105,7 +105,8 @@ class PlatformSettingsBehaviorTest extends TestCase
                 ->where('platform.menus.footer', [
                     ['label' => 'Contact', 'href' => 'mailto:help@acme.test'],
                     ['label' => 'Login', 'href' => route('login')],
-                ]));
+                ])
+                ->has('plans', 3));
         $response->assertSee('data-platform-scheme="dark"', false)
             ->assertSee('data-platform-accent="teal"', false)
             ->assertSee('data-platform-radius="lg"', false);

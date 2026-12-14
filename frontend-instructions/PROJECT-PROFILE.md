@@ -102,7 +102,7 @@ place that maps a page name to a shell.
 
 | Page name                                                                                                              | Layout                         |
 | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `welcome`, `bio-pages/public`, `link-pages/public`, `links/overlay`, `links/unlock`, `qr-codes/unlock`, `content/show` | `null`                         |
+| `welcome`, `pricing/index`, `bio-pages/public`, `link-pages/public`, `links/overlay`, `links/unlock`, `qr-codes/unlock`, `content/show` | `null`                         |
 | `auth/*`                                                                                                               | `AuthLayout`                   |
 | `admin/*`                                                                                                              | `AdminLayout`                  |
 | `settings/*`, `webhooks/*`, `billing/*`                                                                                | `[UserLayout, SettingsLayout]` |

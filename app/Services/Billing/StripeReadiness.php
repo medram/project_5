@@ -82,8 +82,7 @@ final class StripeReadiness
 
         $plan->loadMissing('stripePrices');
 
-        $price = $plan->stripePrices->first(fn (PlanStripePrice $price): bool =>
-            $price->stripe_price_id === $priceId
+        $price = $plan->stripePrices->first(fn (PlanStripePrice $price): bool => $price->stripe_price_id === $priceId
             && $price->interval === $interval
             && $price->verified_at !== null
             && $price->unit_amount !== null

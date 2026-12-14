@@ -183,16 +183,17 @@ what not to rebuild.
 ## Public pages
 
 - `null`-layout public entries: `resources/js/pages/welcome.tsx`,
-  `resources/js/pages/content/show.tsx`, `resources/js/pages/bio-pages/public.tsx`,
-  `resources/js/pages/link-pages/public.tsx`, `resources/js/pages/links/overlay.tsx`,
-  `resources/js/pages/links/unlock.tsx`, `resources/js/pages/qr-codes/unlock.tsx`.
-- Public-looking pages that still use `UserLayout`: `resources/js/pages/pricing/index.tsx` and
-  `resources/js/pages/links/splash.tsx`. They inherit the user shell; do not
-  add another shell. Splash currently nests its own `<main>` inside the shell;
-  do not copy that landmark debt.
+  `resources/js/pages/pricing/index.tsx`, `resources/js/pages/content/show.tsx`,
+  `resources/js/pages/bio-pages/public.tsx`, `resources/js/pages/link-pages/public.tsx`,
+  `resources/js/pages/links/overlay.tsx`, `resources/js/pages/links/unlock.tsx`,
+  `resources/js/pages/qr-codes/unlock.tsx`.
+- `resources/js/pages/links/splash.tsx` still uses `UserLayout` and nests its
+  own `<main>` inside the shell; do not copy that landmark debt.
 - Data: page-specific props; content pages carry sanitized HTML.
 - Reuse: the `null`-layout pages own their wrapper, spacing, typography, and
   `<main>`. Shell-rendered public pages inherit the user shell.
+- `welcome` and `pricing/index` share `components/platform/public-site-chrome.tsx`
+  for configured menus, branding, and visibility settings.
 - Rules: `null`-layout pages render `<main>` and `<Head>` without admin or
   workspace navigation. Shell-rendered pages inherit user navigation. None use
   `PageHeader`.

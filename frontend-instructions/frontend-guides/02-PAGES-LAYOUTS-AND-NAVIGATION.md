@@ -9,7 +9,7 @@ navigation element.
 
 | Page prefix                                                                                                            | Layout                         |
 | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `welcome`, `bio-pages/public`, `link-pages/public`, `links/overlay`, `links/unlock`, `qr-codes/unlock`, `content/show` | `null`                         |
+| `welcome`, `pricing/index`, `bio-pages/public`, `link-pages/public`, `links/overlay`, `links/unlock`, `qr-codes/unlock`, `content/show` | `null`                         |
 | `auth/`                                                                                                                | `AuthLayout`                   |
 | `admin/`                                                                                                               | `AdminLayout`                  |
 | `settings/`, `webhooks/`, `billing/`                                                                                   | `[UserLayout, SettingsLayout]` |

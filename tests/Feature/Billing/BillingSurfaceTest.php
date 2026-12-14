@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\WorkspaceUsage;
 use App\Services\Settings\PlatformSettings;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -27,6 +28,53 @@ class BillingSurfaceTest extends TestCase
                 ->has('plans', 3)
                 ->where('currentPlanCode', null)
                 ->where('canManageBilling', false));
+    }
+
+    public function test_pricing_reports_checkout_readiness_without_exposing_credentials(): void
+    {
+        $this->withoutVite();
+        $this->configureStripe();
+        $administrator = User::factory()->admin()->create();
+        $settings = app(PlatformSettings::class);
+
+        $this->get('/pricing')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('checkoutReady.stripe', true)
+                ->where('checkoutReady.paypal', false))
+            ->assertDontSee('pk_test_surface')
+            ->assertDontSee('sk_test_surface')
+            ->assertDontSee('whsec_surface');
+
+        $settings->updateSection($administrator, 'subscriptions', [
+            'stripe_publishable_key' => '',
+            'paypal_mode' => 'sandbox',
+            'paypal_client_id' => 'pricing-test-client',
+            'paypal_secret' => 'pricing-test-secret',
+            'paypal_webhook_id' => 'pricing-test-webhook',
+        ], $settings->version('subscriptions'));
+
+        $response = $this->get('/pricing')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('checkoutReady.stripe', false)
+                ->where('checkoutReady.paypal', true));
+        $response->assertDontSee('pricing-test-client')
+            ->assertDontSee('pricing-test-secret')
+            ->assertDontSee('pricing-test-webhook');
+
+        $settings->updateSection($administrator, 'subscriptions', [
+            'billing_enabled' => false,
+        ], $settings->version('subscriptions'));
+
+        $this->get('/pricing')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('checkoutReady.stripe', false)
+                ->where('checkoutReady.paypal', false))
+            ->assertDontSee('pricing-test-client')
+            ->assertDontSee('pricing-test-secret')
+            ->assertDontSee('pricing-test-webhook');
     }
 
     public function test_billing_disables_checkout_truthfully_when_stripe_is_unconfigured(): void
@@ -122,6 +170,13 @@ class BillingSurfaceTest extends TestCase
         $workspace->members()->attach($owner, ['role' => 'owner']);
         $workspace->members()->attach($member, ['role' => 'member']);
         DB::table('users')->whereIn('id', [$owner->id, $member->id])->update(['current_workspace_id' => $workspace->id]);
+
+        $this->actingAs($member->fresh())
+            ->get('/pricing')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('pricing/index')
+                ->where('canManageBilling', false));
 
         $this->actingAs($member->fresh())
             ->get('/billing/checkout/pro/month')
@@ -226,7 +281,7 @@ class BillingSurfaceTest extends TestCase
 
         $this->assertSame(
             ['stripe/webhook', 'paypal/webhook'],
-            app(\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class)->getExcludedPaths(),
+            app(PreventRequestForgery::class)->getExcludedPaths(),
         );
 
         $legacySignature = hash_hmac('sha256', $timestamp.'.'.$payload, 'whsec_legacy_environment');

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Analytics\TrackingConsent;
+use App\Services\Billing\PlanCatalogPresenter;
 use App\Services\Settings\PlatformSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,7 @@ class HomePageController extends Controller
         PlatformSettings $settings,
         TrackingConsent $consent,
         Request $request,
+        PlanCatalogPresenter $plans,
     ): Response|RedirectResponse {
         $resolved = $settings->resolved();
         $homepage = $resolved['landing']['homepage'] ?? 'home';
@@ -32,6 +34,8 @@ class HomePageController extends Controller
             'trackingConsent' => $consent->effectiveChoice($request),
             'privacyUrl' => config('services.linkpilot.analytics.privacy_url'),
             'canGrantConsent' => $consent->canGrant(),
+            'plans' => $pricing ? $plans->all() : [],
+            'annualDisplay' => (bool) ($resolved['subscriptions']['annual_display'] ?? true),
         ]);
     }
 }

@@ -32,6 +32,20 @@ export type BillingPlan = {
     };
 };
 
+export type BillingInterval = 'month' | 'year';
+
+export type PricingPageProps = {
+    plans: BillingPlan[];
+    currentPlanCode: string | null;
+    canManageBilling: boolean;
+    annualDisplay: boolean;
+    billingEnabled: boolean;
+    checkoutReady: {
+        stripe: boolean;
+        paypal: boolean;
+    };
+};
+
 export type UsageMetric = {
     label: string;
     used: number;

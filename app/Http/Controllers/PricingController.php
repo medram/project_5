@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Billing\PayPalReadiness;
 use App\Services\Billing\PlanCatalogPresenter;
+use App\Services\Billing\StripeReadiness;
 use App\Services\Billing\WorkspaceUsage;
 use App\Services\Settings\PlatformSettings;
 use App\Services\Workspaces\WorkspaceContext;
@@ -18,10 +20,15 @@ class PricingController extends Controller
         WorkspaceContext $context,
         PlanCatalogPresenter $plans,
         WorkspaceUsage $usage,
+        PlatformSettings $settings,
+        StripeReadiness $stripe,
+        PayPalReadiness $paypal,
     ): Response {
         $currentPlanCode = null;
         $canManageBilling = false;
         $user = $request->user();
+        $subscriptions = $settings->resolved()['subscriptions'] ?? [];
+        $billingEnabled = (bool) ($subscriptions['billing_enabled'] ?? true);
 
         if ($user !== null) {
             $workspace = $context->currentFor($user);
@@ -33,10 +40,12 @@ class PricingController extends Controller
             'plans' => $plans->all(),
             'currentPlanCode' => $currentPlanCode,
             'canManageBilling' => $canManageBilling,
-            'annualDisplay' => (bool) (app(PlatformSettings::class)->resolved()['subscriptions']['annual_display'] ?? true),
-            'billingEnabled' => (bool) (app(PlatformSettings::class)->resolved()['subscriptions']['billing_enabled'] ?? true),
-            'billingPath' => route('billing.index', absolute: false),
-            'loginPath' => route('login', absolute: false),
+            'annualDisplay' => (bool) ($subscriptions['annual_display'] ?? true),
+            'billingEnabled' => $billingEnabled,
+            'checkoutReady' => [
+                'stripe' => $billingEnabled && $stripe->checkoutReady(),
+                'paypal' => $billingEnabled && $paypal->checkoutReady(),
+            ],
         ]);
     }
 }
